@@ -10,6 +10,7 @@ const reciprocalLine: LineSeriesEntry = {
   description:
     'Inversion / reciprocal 1 / A(α). Maps a line segment to a circular arc (or line); undefined where A = 0.',
   color: '#06b6d4',
+  lightColor: '#0891b2',
   swatch: 'recip',
   requiresB: false,
   cache: 'adaptive',

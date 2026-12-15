@@ -7,6 +7,7 @@ const expLine: LineSeriesEntry = {
   label: 'Exponential line exp(A(α) + B(α))',
   description: 'Exponential line exp(A(α) + B(α)): exponential of the pointwise sum.',
   color: '#7dd3fc',
+  lightColor: '#0284c7',
   swatch: 'exp',
   requiresB: true,
   cache: 'adaptive',

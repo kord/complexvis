@@ -7,6 +7,7 @@ const logLine: LineSeriesEntry = {
   label: 'Log line Log(A(α) · B(α))',
   description: 'Log line Log(A(α)·B(α)): principal complex logarithm; discontinuous across the negative real axis.',
   color: '#fde047',
+  lightColor: '#a16207',
   swatch: 'log',
   requiresB: true,
   cache: 'adaptive',

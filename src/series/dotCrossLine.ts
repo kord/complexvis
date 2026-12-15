@@ -7,6 +7,7 @@ const dotCrossLine: LineSeriesEntry = {
   label: 'A(α)·conj(B(α))',
   description: 'A(α)·conj(B(α)): real part is the dot product A·B, imaginary part is the signed cross product.',
   color: '#f43f5e',
+  lightColor: '#be123c',
   swatch: 'dot-cross',
   requiresB: true,
   cache: 'adaptive',

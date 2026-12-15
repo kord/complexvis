@@ -8,6 +8,7 @@ const realPowerLine: LineSeriesEntry = {
   description:
     'Real power family A(α)^c on the principal branch (integer or fractional exponent). Change c with the slider below the plot.',
   color: '#8b5cf6',
+  lightColor: '#4f46e5',
   swatch: 'real-pow',
   requiresB: false,
   cache: 'adaptive',

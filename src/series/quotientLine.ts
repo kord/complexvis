@@ -7,6 +7,7 @@ const quotientLine: LineSeriesEntry = {
   label: 'Quotient line A(α) / B(α)',
   description: 'Quotient line A(α)/B(α): pointwise division; undefined where B(α) = 0.',
   color: '#e879f9',
+  lightColor: '#c026d3',
   swatch: 'quot',
   requiresB: true,
   cache: 'adaptive',

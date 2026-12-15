@@ -7,6 +7,7 @@ const powerBALine: LineSeriesEntry = {
   label: 'Power line B(α)^A(α)',
   description: 'Power line B(α)^A(α) = exp(A(α)·Log B(α)) using the principal logarithm.',
   color: '#a3e635',
+  lightColor: '#4d7c0f',
   swatch: 'pow-ba',
   requiresB: true,
   cache: 'static',

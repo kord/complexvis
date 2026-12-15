@@ -10,6 +10,7 @@ const productRegion: RegionSeriesEntry = {
   label: 'Product region A(α) · B(β)',
   description: 'Product region A(α)·B(β): all products of points from A and B as α and β vary independently.',
   color: '#ff5c8a',
+  lightColor: '#db2777',
   swatch: 'block prod',
   requiresB: true,
   fitCore: true,

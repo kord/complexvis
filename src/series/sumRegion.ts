@@ -7,6 +7,7 @@ const sumRegion: RegionSeriesEntry = {
   label: 'Sum region A(α) + B(β)',
   description: 'Sum region A(α) + B(β): exact parallelogram swept as α and β vary independently.',
   color: '#b08cff',
+  lightColor: '#7c3aed',
   swatch: 'block sum',
   requiresB: true,
   fitCore: true,

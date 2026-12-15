@@ -7,6 +7,7 @@ const differenceRegion: RegionSeriesEntry = {
   label: 'Difference region A(α) − B(β)',
   description: 'Difference region A(α) − B(β): exact parallelogram swept as α and β vary independently.',
   color: '#ff6b6b',
+  lightColor: '#dc2626',
   swatch: 'block diff',
   requiresB: true,
   fitCore: true,

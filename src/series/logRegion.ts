@@ -23,6 +23,7 @@ const logRegion: RegionSeriesEntry = {
   description:
     'Log region Log(A(α)·B(β)): principal logarithm of the product region, split along the branch cut at Im = ±π.',
   color: '#fde047',
+  lightColor: '#a16207',
   swatch: 'block log',
   requiresB: true,
   paint: (ctx, c) => {

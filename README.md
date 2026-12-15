@@ -1,32 +1,79 @@
-# React + TypeScript + Vite
+﻿# Complex Geometry Visualizer
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+An interactive complex-plane visualizer built with Vite, React, and TypeScript. It starts with two line segments, A(α) and B(α), parameterized by α from 0 to 1, then draws the curves and filled regions formed by combining corresponding and independent points on those segments.
 
-Currently, two official plugins are available:
+The project is a modern rebuild of `old/complex-segments.html`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## What it shows
 
-## React Compiler
+For the current α, the plot displays points A(α) and B(α) together with the values of several complex operations. When α and β vary independently along the two segments, the corresponding operation also defines a shaded region in the complex plane.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Line/region pairs:
 
-## Expanding the Oxlint configuration
+- **Sum**: A(α) + B(α), region A(α) + B(β)
+- **Product**: A(α) · B(α), region A(α) · B(β)
+- **Difference**: A(α) − B(α), region A(α) − B(β)
+- **Quotient**: A(α) / B(α), region A(α) / B(β)
+- **Power A^B**: A(α)^B(α), region A(α)^B(β)
+- **Power B^A**: B(α)^A(α), region B(β)^A(α)
+- **Exp**: exp(A(α) + B(α)), region exp(A(α) + B(β))
+- **Log**: Log(A(α) · B(α)), region Log(A(α) · B(β))
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+Additional curves:
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+- **Power family** A(α)^c, with the exponent `c` adjustable from −3 to 3 in the panel below the plot
+- **Reciprocal** 1 / A(α)
+- **Dot/cross product** A(α) · conj(B(α))
+
+By default only the Sum and Product line/region plots are enabled. Every operation can be toggled independently or as a line/region pair, and the readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
+
+## Controls
+
+- **Draw A / Draw B**: drag on the complex plane to draw or redraw a segment.
+- **Drag endpoints or whole segments**: adjust A(α) and B(α) directly.
+- **Scroll / right-drag**: zoom and pan the view.
+- **Fit view**: reset the viewport to fit the visible curves and regions.
+- **α slider / Play α**: inspect or animate the corresponding pair of points.
+- **c slider**: change the exponent for the real power family A(α)^c.
+- **Hover or focus series controls**: read a description of the operation and its rendering.
+- **Theme button**: switch between dark and light modes.
+
+Segment positions, display toggles, α, `c`, draw mode, view transform, and theme are saved to `localStorage` and restored on reload.
+
+## Rendering and sampling
+
+The visualizer favors clean curves and regions without recomputing unnecessarily:
+
+- Curves use adaptive sampling so regions with large derivatives or discontinuities are sampled more finely, with the sampling density tied to the viewport.
+- Regions are computed using analytic boundaries and fills where practical, with adaptive subdivision as a fallback for difficult branches and folds.
+- Curve and region results are cached, with a padded region bitmap allowing efficient panning. Zoom and pan trigger a deferred settle rebuild rather than rebuilding the scene on every pointer event.
+- Series that are not currently visible are not rendered or evaluated for display.
+
+## Project structure
+
+- `src/complex.ts`: complex arithmetic, branch handling, formatting, and adaptive curve sampling.
+- `src/plane.ts`: canvas renderer, view transform, pointer interactions, curve/region caching, and deferred rebuild logic.
+- `src/series/`: one module per line or region series, plus shared helpers and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
+- `src/App.tsx`: React UI, legend/readout controls, tooltips, animation, and localStorage persistence.
+- `src/theme.ts`: dark and light canvas palettes.
+- `src/index.css`: application styling, including light/dark theme overrides.
+- `public/favicon.svg`: custom complex-plane favicon.
+- `old/complex-segments.html`: original standalone version used as a reference.
+
+## Development
+
+Requires Node.js and npm.
+
+```bash
+npm install
+npm run dev
+npm run build
+npm run lint
+npm run preview
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- `npm run dev` starts the Vite development server.
+- `npm run build` type-checks with TypeScript and builds the production bundle.
+- `npm run lint` runs Oxlint.
+- `npm run preview` serves the production build locally.
+- `npm run deploy` builds and deploys through Firebase (`firebase.json` / `.firebaserc` must be configured for the target project).

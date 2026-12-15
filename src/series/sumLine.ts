@@ -7,6 +7,7 @@ const sumLine: LineSeriesEntry = {
   label: 'Sum line A(α) + B(α)',
   description: 'Sum line A(α) + B(α): pointwise sum of corresponding points on the two segments.',
   color: '#b08cff',
+  lightColor: '#7c3aed',
   swatch: 'sum',
   requiresB: true,
   fitCore: true,

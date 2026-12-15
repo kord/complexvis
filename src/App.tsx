@@ -4,6 +4,7 @@ import type { Complex, Segment } from './complex';
 import { DEFAULT_VISIBLE, PlaneEngine } from './plane';
 import type { DrawMode, LayerKey, View, VisibleMap } from './plane';
 import { EXTRA_LINES, LINE_SERIES, SERIES_GROUPS } from './series';
+import type { Theme } from './theme';
 
 const STORAGE_KEY = 'complexvis:state:v1';
 
@@ -15,6 +16,7 @@ interface PersistedState {
   powerC: number;
   drawMode: DrawMode;
   view: View | null;
+  theme: Theme;
 }
 
 function parseComplex(value: unknown): Complex | null {
@@ -48,6 +50,7 @@ function defaultPersistedState(): PersistedState {
     powerC: 0.5,
     drawMode: 'A',
     view: null,
+    theme: 'dark',
   };
 }
 
@@ -93,6 +96,7 @@ function loadPersistedState(): PersistedState {
         view = { cx: v.cx, cy: v.cy, scale: Math.max(0.03, Math.min(4000, v.scale)) };
       }
     }
+    const theme: Theme = obj.theme === 'light' ? 'light' : 'dark';
     return {
       A: parseSegment(obj.A),
       B: parseSegment(obj.B),
@@ -101,6 +105,7 @@ function loadPersistedState(): PersistedState {
       powerC,
       drawMode,
       view,
+      theme,
     };
   } catch {
     return fallback;
@@ -174,6 +179,7 @@ export default function App() {
   const [drawMode, setDrawMode] = useState<DrawMode>(INITIAL_STATE.drawMode);
   const [alpha, setAlpha] = useState(INITIAL_STATE.alpha);
   const [powerC, setPowerC] = useState(INITIAL_STATE.powerC);
+  const [theme, setTheme] = useState<Theme>(INITIAL_STATE.theme);
   const [playing, setPlaying] = useState(false);
   const [segments, setSegments] = useState<Segments>({ A: INITIAL_STATE.A, B: INITIAL_STATE.B });
   const [tooltip, setTooltip] = useState<{ text: string; left: number; top: number; below: boolean } | null>(null);
@@ -181,6 +187,7 @@ export default function App() {
   const dirRef = useRef(1);
   const visibleRef = useRef(visible);
   const powerCRef = useRef(powerC);
+  const themeRef = useRef(theme);
   const drawModeRef = useRef(drawMode);
   const segmentsRef = useRef(segments);
   const initialViewRef = useRef<View | null>(INITIAL_STATE.view);
@@ -196,6 +203,7 @@ export default function App() {
       powerC: powerCRef.current,
       drawMode: drawModeRef.current,
       view: engine ? engine.getView() : initialViewRef.current,
+      theme: themeRef.current,
     };
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -232,6 +240,7 @@ export default function App() {
     engine.setDrawMode(drawModeRef.current);
     engine.setAlpha(alphaRef.current);
     engine.setPowerC(powerCRef.current);
+    engine.setTheme(themeRef.current);
     engine.setSegments(segmentsRef.current.A, segmentsRef.current.B);
     if (initialViewRef.current) engine.setView(initialViewRef.current);
     return () => {
@@ -247,11 +256,17 @@ export default function App() {
     drawModeRef.current = drawMode;
     powerCRef.current = powerC;
     alphaRef.current = alpha;
-  }, [segments, visible, alpha, powerC, drawMode]);
+    themeRef.current = theme;
+  }, [segments, visible, alpha, powerC, drawMode, theme]);
 
   useEffect(() => {
     schedulePersist();
-  }, [segments, visible, alpha, powerC, drawMode, schedulePersist]);
+  }, [segments, visible, alpha, powerC, drawMode, theme, schedulePersist]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    engineRef.current?.setTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     const flush = () => {
@@ -417,9 +432,39 @@ export default function App() {
     }
   };
 
+  const toggleTheme = () => {
+    setTooltip(null);
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
   return (
     <div className="app">
       <header className="top">
+        <button
+          type="button"
+          className="theme-toggle"
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-pressed={theme === 'light'}
+          data-tooltip={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          onClick={toggleTheme}
+        >
+          {theme === 'dark' ? (
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" fill="currentColor" />
+              <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6" />
+              </g>
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path
+                d="M20.1 14.6A8.4 8.4 0 0 1 9.4 3.9a8.5 8.5 0 1 0 10.7 10.7Z"
+                fill="currentColor"
+              />
+            </svg>
+          )}
+          <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
         <h1>Complex Geometry Visualizer</h1>
         <p className="sub">
           Pair corresponding points A(α) and B(α) as α runs from 0 to 1. Shaded regions show each combination when α
@@ -631,7 +676,7 @@ export default function App() {
       </div>
 
       <footer className="foot">
-        White-ringed dots mark the current α. Check a group to toggle its line and region together, or click Line /
+        Ringed dots mark the current α. Check a group to toggle its line and region together, or click Line /
         Region to toggle each · Hover a series to see its description · Drag endpoints or whole segments to adjust ·
         Scroll to zoom · Right-drag to pan · <kbd>Esc</kbd> cancels a draw tool.
       </footer>

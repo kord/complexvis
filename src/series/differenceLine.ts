@@ -7,6 +7,7 @@ const differenceLine: LineSeriesEntry = {
   label: 'Difference line A(α) − B(α)',
   description: 'Difference line A(α) − B(α): pointwise difference of corresponding points.',
   color: '#ff6b6b',
+  lightColor: '#dc2626',
   swatch: 'diff',
   requiresB: true,
   fitCore: true,

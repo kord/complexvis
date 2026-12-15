@@ -9,6 +9,7 @@ const expRegion: RegionSeriesEntry = {
   label: 'Exponential region exp(A(α) + B(β))',
   description: 'Exponential region exp(A(α) + B(β)): exponential of the sum region, bounded by logarithmic spirals.',
   color: '#7dd3fc',
+  lightColor: '#0284c7',
   swatch: 'block exp',
   requiresB: true,
   paint: (ctx, c) => {

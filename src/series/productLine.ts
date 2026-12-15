@@ -10,6 +10,7 @@ const productLine: LineSeriesEntry = {
   label: 'Product line A(α) · B(α)',
   description: 'Product line A(α)·B(α): complex multiplication, combining rotation and scaling.',
   color: '#ff5c8a',
+  lightColor: '#db2777',
   swatch: 'prod',
   requiresB: true,
   fitCore: true,

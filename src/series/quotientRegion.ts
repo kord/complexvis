@@ -10,6 +10,7 @@ const quotientRegion: RegionSeriesEntry = {
   label: 'Quotient region A(α) / B(β)',
   description: 'Quotient region A(α)/B(β): all quotients, bounded by lines and circular arcs; singular where B(β) = 0.',
   color: '#e879f9',
+  lightColor: '#c026d3',
   swatch: 'block quot',
   requiresB: true,
   paint: (ctx, c) => {

@@ -92,6 +92,7 @@ interface SeriesBase {
   label: string;
   description: string;
   color: string;
+  lightColor: string;
   swatch: string;
   requiresB: boolean;
   fitCore?: boolean;

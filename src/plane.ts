@@ -1,4 +1,4 @@
-import { lerp, sampleAdaptiveCurve } from './complex';
+﻿import { lerp, sampleAdaptiveCurve } from './complex';
 import type { Complex, SegName, Segment } from './complex';
 import {
   ADAPTIVE_MAX_DEVIATION_PX,
@@ -20,6 +20,8 @@ import type {
   SeriesEntry,
   VisibleMap,
 } from './series';
+import { THEME_PALETTES } from './theme';
+import type { Theme } from './theme';
 
 export type { LayerKey, VisibleMap };
 export { DEFAULT_VISIBLE };
@@ -49,14 +51,6 @@ export interface View {
 }
 
 const TAU = Math.PI * 2;
-const COLORS = {
-  bg: '#0b0e14',
-  grid: 'rgba(148, 163, 196, 0.09)',
-  axis: 'rgba(174, 190, 222, 0.36)',
-  tick: 'rgba(164, 178, 206, 0.64)',
-  a: '#4da3ff',
-  b: '#ffb347',
-};
 
 const cloneSeg = (seg: Segment | null): Segment | null =>
   seg ? { p0: { ...seg.p0 }, p1: { ...seg.p1 } } : null;
@@ -87,6 +81,7 @@ export class PlaneEngine {
   private adaptiveCurveBucket = 0;
   private adaptiveCurves: Partial<Record<LayerKey, Complex[][]>> = {};
   private powerC = 0.5;
+  private theme: Theme = 'dark';
 
   private A: Segment | null = null;
   private B: Segment | null = null;
@@ -338,6 +333,20 @@ export class PlaneEngine {
     this.draw();
   }
 
+  private get palette() {
+    return THEME_PALETTES[this.theme];
+  }
+
+  private seriesColor(series: { color: string; lightColor: string }) {
+    return this.theme === 'light' ? series.lightColor : series.color;
+  }
+
+  setTheme(theme: Theme) {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    this.draw();
+  }
+
   getView(): View {
     return { ...this.view };
   }
@@ -418,7 +427,7 @@ export class PlaneEngine {
     const ky0 = Math.ceil(bottom / step);
     const ky1 = Math.floor(top / step);
 
-    ctx.strokeStyle = COLORS.grid;
+    ctx.strokeStyle = this.palette.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let k = kx0; k <= kx1; k++) {
@@ -437,7 +446,7 @@ export class PlaneEngine {
     const xAxisVisible = origin.y >= 0 && origin.y <= H;
     const yAxisVisible = origin.x >= 0 && origin.x <= W;
 
-    ctx.strokeStyle = COLORS.axis;
+    ctx.strokeStyle = this.palette.axis;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     if (xAxisVisible) {
@@ -453,7 +462,7 @@ export class PlaneEngine {
     ctx.stroke();
 
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.fillStyle = COLORS.tick;
+    ctx.fillStyle = this.palette.tick;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -553,7 +562,7 @@ export class PlaneEngine {
     ctx.fillStyle = color;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = COLORS.bg;
+    ctx.strokeStyle = this.palette.bg;
     ctx.stroke();
     ctx.restore();
   }
@@ -822,6 +831,7 @@ export class PlaneEngine {
       W,
       H,
       DPR,
+      this.theme,
       aKey,
       bKey,
       visible.regSum ? 1 : 0,
@@ -923,7 +933,7 @@ export class PlaneEngine {
       const ctxData = this.makeRegionContext();
       for (const series of REGION_SERIES) {
         if (!visible[series.key]) continue;
-        paint(series.color, (c) => series.paint(ctxData, c));
+        paint(this.seriesColor(series), (c) => series.paint(ctxData, c));
       }
     } finally {
       this.W = viewW;
@@ -966,7 +976,7 @@ export class PlaneEngine {
   private drawSeriesLines() {
     for (const series of LINE_SERIES) {
       if (!this.visible[series.key] || !this.canShowSeries(series)) continue;
-      this.drawCurveSet(this.getCurveSeries(series), series.color);
+      this.drawCurveSet(this.getCurveSeries(series), this.seriesColor(series));
     }
   }
 
@@ -1008,7 +1018,7 @@ export class PlaneEngine {
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 3.5;
-      ctx.strokeStyle = COLORS.bg;
+      ctx.strokeStyle = this.palette.bg;
       ctx.strokeText(name, lx, ly);
       ctx.fillStyle = color;
       ctx.fillText(name, lx, ly);
@@ -1032,7 +1042,7 @@ export class PlaneEngine {
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.lineWidth = active ? 2.5 : 2;
-      ctx.strokeStyle = active ? '#ffffff' : COLORS.bg;
+      ctx.strokeStyle = active ? this.palette.markerRing : this.palette.bg;
       ctx.stroke();
       ctx.restore();
     }
@@ -1050,7 +1060,7 @@ export class PlaneEngine {
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = this.palette.markerRing;
     ctx.stroke();
     ctx.restore();
   }
@@ -1059,24 +1069,24 @@ export class PlaneEngine {
     const { A, B, alpha, visible, powerC } = this;
     if (B) {
       const b = lerp(B.p0, B.p1, alpha);
-      if (visible.lineB) this.drawMarkerAt(b, COLORS.b, 5);
+      if (visible.lineB) this.drawMarkerAt(b, this.palette.b, 5);
     }
     if (!A) return;
     const a = lerp(A.p0, A.p1, alpha);
-    if (visible.lineA) this.drawMarkerAt(a, COLORS.a, 5);
+    if (visible.lineA) this.drawMarkerAt(a, this.palette.a, 5);
     const b = B ? lerp(B.p0, B.p1, alpha) : null;
     for (const series of LINE_SERIES) {
       if (!visible[series.key]) continue;
       if (series.requiresB && !b) continue;
       const value = series.evaluate(a, b, powerC);
-      if (value) this.drawMarkerAt(value, series.color, 6);
+      if (value) this.drawMarkerAt(value, this.seriesColor(series), 6);
     }
   }
 
   private drawPreview() {
     const { drag, ctx } = this;
     if (!drag || drag.kind !== 'new') return;
-    const color = drag.seg === 'A' ? COLORS.a : COLORS.b;
+    const color = drag.seg === 'A' ? this.palette.a : this.palette.b;
     const p0 = this.toScreen(drag.startWorld);
     const p1 = this.toScreen(this.toWorld(drag.current.x, drag.current.y));
     ctx.save();
@@ -1101,7 +1111,7 @@ export class PlaneEngine {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.fillStyle = COLORS.bg;
+    ctx.fillStyle = this.palette.bg;
     ctx.fillRect(0, 0, W, H);
 
     const baseKey = this.computeRegionBaseKey();
@@ -1168,8 +1178,8 @@ export class PlaneEngine {
 
     this.drawGrid();
     this.drawSeriesLines();
-    if (A && visible.lineA) this.drawSegment('A', A, COLORS.a);
-    if (B && visible.lineB) this.drawSegment('B', B, COLORS.b);
+    if (A && visible.lineA) this.drawSegment('A', A, this.palette.a);
+    if (B && visible.lineB) this.drawSegment('B', B, this.palette.b);
     this.drawAlphaMarkers();
     this.drawPreview();
   }
@@ -1449,3 +1459,4 @@ export class PlaneEngine {
     this.callbacks.onViewChange?.();
   };
 }
+
