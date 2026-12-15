@@ -1,72 +1,35 @@
+import { lerp, sampleAdaptiveCurve } from './complex';
+import type { Complex, SegName, Segment } from './complex';
 import {
-  add,
-  cexp,
-  clog,
-  cpow,
-  crossesBranchCut,
-  crossesOriginSegment,
-  div,
-  lerp,
-  mul,
-  productAt,
-  sampleAdaptiveCurve,
-  sampleExpCurve,
-  sampleLogCurve,
-  samplePowerCurve,
-  sampleQuotientCurve,
-  sub,
-  sumAt,
-} from './complex';
-import type { Complex, PowerKind, SegName, Segment } from './complex';
+  ADAPTIVE_MAX_DEVIATION_PX,
+  ADAPTIVE_MAX_EDGE_PX,
+  ADAPTIVE_MAX_DEPTH,
+  CURVE_TOLERANCE_PX,
+  DEFAULT_VISIBLE,
+  LINE_SERIES,
+  REGION_ALPHA,
+  REGION_BATCH,
+  REGION_MAGNITUDE_LIMIT,
+  REGION_SERIES,
+} from './series';
+import type {
+  LayerKey,
+  LineSampleContext,
+  LineSeriesEntry,
+  RegionContext,
+  SeriesEntry,
+  VisibleMap,
+} from './series';
 
-export type LayerKey =
-  | 'lineA'
-  | 'lineB'
-  | 'lineSum'
-  | 'lineProd'
-  | 'lineDiff'
-  | 'lineQuot'
-  | 'linePowAB'
-  | 'linePowBA'
-  | 'lineExp'
-  | 'lineLog'
-  | 'regSum'
-  | 'regProd'
-  | 'regDiff'
-  | 'regQuot'
-  | 'regPowAB'
-  | 'regPowBA'
-  | 'regExp'
-  | 'regLog';
-
-export type VisibleMap = Record<LayerKey, boolean>;
+export type { LayerKey, VisibleMap };
+export { DEFAULT_VISIBLE };
 export type DrawMode = SegName | null;
-
-export const DEFAULT_VISIBLE: VisibleMap = {
-  lineA: true,
-  lineB: true,
-  lineSum: true,
-  lineProd: true,
-  lineDiff: true,
-  lineQuot: true,
-  linePowAB: true,
-  linePowBA: true,
-  lineExp: true,
-  lineLog: true,
-  regSum: true,
-  regProd: true,
-  regDiff: true,
-  regQuot: true,
-  regPowAB: true,
-  regPowBA: true,
-  regExp: true,
-  regLog: true,
-};
 
 export interface PlaneCallbacks {
   onSegmentsChange?: (A: Segment | null, B: Segment | null) => void;
   onDrawModeChange?: (mode: DrawMode) => void;
   onPause?: () => void;
+  onViewChange?: () => void;
 }
 
 type DragState =
@@ -79,7 +42,7 @@ type Hit =
   | { kind: 'endpoint'; seg: SegName; index: number; d: number }
   | { kind: 'segment'; seg: SegName; d: number };
 
-interface View {
+export interface View {
   cx: number;
   cy: number;
   scale: number;
@@ -93,26 +56,7 @@ const COLORS = {
   tick: 'rgba(164, 178, 206, 0.64)',
   a: '#4da3ff',
   b: '#ffb347',
-  sum: '#b08cff',
-  prod: '#ff5c8a',
-  powAB: '#2dd4bf',
-  powBA: '#a3e635',
-  diff: '#ff6b6b',
-  quot: '#e879f9',
-  exp: '#7dd3fc',
-  log: '#fde047',
 };
-
-const REGION_ALPHA = 0.16;
-const PRODUCT_REGION_N = 48;
-const POWER_REGION_N = 56;
-const ADAPTIVE_REGION_N = 32;
-const ADAPTIVE_MAX_DEPTH = 5;
-const ADAPTIVE_MAX_EDGE_PX = 28;
-const ADAPTIVE_MAX_DEVIATION_PX = 1.5;
-const CURVE_TOLERANCE_PX = 1.25;
-const REGION_BATCH = 24;
-const REGION_MAGNITUDE_LIMIT = 1e6;
 
 const cloneSeg = (seg: Segment | null): Segment | null =>
   seg ? { p0: { ...seg.p0 }, p1: { ...seg.p1 } } : null;
@@ -125,16 +69,24 @@ export class PlaneEngine {
   private maskCtx: CanvasRenderingContext2D;
   private regionLayer: HTMLCanvasElement;
   private regionCtx: CanvasRenderingContext2D;
+  private regionBaseKey = '';
   private regionKey = '';
   private regionHasContent = false;
   private regionView: View | null = null;
   private regionMargin = 0;
+  private regionViewportW = 0;
+  private regionViewportH = 0;
+  private regionLayerCssW = 0;
+  private regionLayerCssH = 0;
+  private settleTimer: number | null = null;
   private cleanup = new AbortController();
 
   private staticCurveKey = '';
-  private staticCurves: { product?: Complex[]; powerAB?: Complex[][]; powerBA?: Complex[][] } = {};
+  private staticCurves: Partial<Record<LayerKey, Complex[][]>> = {};
   private adaptiveCurveKey = '';
-  private adaptiveCurves: { quot?: Complex[][]; exp?: Complex[][]; log?: Complex[][] } = {};
+  private adaptiveCurveBucket = 0;
+  private adaptiveCurves: Partial<Record<LayerKey, Complex[][]>> = {};
+  private powerC = 0.5;
 
   private A: Segment | null = null;
   private B: Segment | null = null;
@@ -184,6 +136,10 @@ export class PlaneEngine {
     this.cleanup.abort();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    if (this.settleTimer !== null) {
+      window.clearTimeout(this.settleTimer);
+      this.settleTimer = null;
+    }
   }
 
   setVisible(visible: VisibleMap) {
@@ -207,128 +163,56 @@ export class PlaneEngine {
   fitView() {
     if (!this.viewInit || !this.W || !this.H) return;
     const { A, B, visible, W, H } = this;
+    const entries: SeriesEntry[] = [...LINE_SERIES, ...REGION_SERIES].filter(
+      (entry) => visible[entry.key] && this.canShowSeries(entry),
+    );
     const pts: Complex[] = [];
     if (A) pts.push(A.p0, A.p1);
     if (B) pts.push(B.p0, B.p1);
-    if (A && B) {
-      if (visible.lineSum) pts.push(sumAt(A, B, 0), sumAt(A, B, 1));
-      if (visible.regSum) {
-        pts.push(add(A.p0, B.p0), add(A.p1, B.p0), add(A.p1, B.p1), add(A.p0, B.p1));
-      }
-      if (visible.lineProd) {
-        for (let i = 0; i <= 180; i++) pts.push(productAt(A, B, i / 180));
-      }
-      if (visible.regProd) {
-        pts.push(mul(A.p0, B.p0), mul(A.p1, B.p0), mul(A.p1, B.p1), mul(A.p0, B.p1));
-      }
-      if (visible.lineDiff) pts.push(sub(A.p0, B.p0), sub(A.p1, B.p1));
-      if (visible.regDiff) {
-        pts.push(sub(A.p0, B.p0), sub(A.p1, B.p0), sub(A.p1, B.p1), sub(A.p0, B.p1));
-      }
-    }
     if (!pts.length) {
       this.view = this.defaultView();
       this.draw();
+      this.callbacks.onViewChange?.();
       return;
     }
+    const collectPoints = (entry: SeriesEntry, ctx: LineSampleContext) => {
+      if (entry.kind === 'line') {
+        return entry.fitPoints ? entry.fitPoints(ctx) : entry.sample(ctx).flat();
+      }
+      return entry.fitPoints(ctx);
+    };
+
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const p of pts) {
+    const include = (p: Complex) => {
       if (p.re < minX) minX = p.re;
       if (p.re > maxX) maxX = p.re;
       if (p.im < minY) minY = p.im;
       if (p.im > maxY) maxY = p.im;
+    };
+    for (const p of pts) include(p);
+    const roughSpan = Math.max(maxX - minX, maxY - minY, 1.4);
+    const coreCtx = this.makeLineContext(roughSpan * 0.01);
+    for (const entry of entries) {
+      if (!entry.fitCore) continue;
+      for (const p of collectPoints(entry, coreCtx)) include(p);
     }
 
-    // Include the power layers when framing the view, ignoring extreme
-    // outliers near poles or branch jumps so the rest of the plot stays usable.
-    if (A && B) {
-      const coreCx = (minX + maxX) / 2;
-      const coreCy = (minY + maxY) / 2;
-      const coreSpan = Math.max(maxX - minX, maxY - minY, 1.4);
-      const limit = 5 * coreSpan;
-      const curveTol = coreSpan * 0.01;
-      const include = (p: Complex) => {
-        if (Math.abs(p.re - coreCx) > limit || Math.abs(p.im - coreCy) > limit) return;
-        if (p.re < minX) minX = p.re;
-        if (p.re > maxX) maxX = p.re;
-        if (p.im < minY) minY = p.im;
-        if (p.im > maxY) maxY = p.im;
-      };
-      const lineSpecs: [PowerKind, boolean][] = [
-        ['ab', visible.linePowAB],
-        ['ba', visible.linePowBA],
-      ];
-      for (const [kind, shown] of lineSpecs) {
-        if (!shown) continue;
-        for (const curve of samplePowerCurve(kind, 300, A, B)) {
-          for (const p of curve) include(p);
-        }
-      }
-      const regionSpecs: [PowerKind, boolean][] = [
-        ['ab', visible.regPowAB],
-        ['ba', visible.regPowBA],
-      ];
-      for (const [kind, shown] of regionSpecs) {
-        if (!shown) continue;
-        const baseSeg = kind === 'ab' ? A : B;
-        const expSeg = kind === 'ab' ? B : A;
-        for (let i = 0; i <= 40; i++) {
-          const base = lerp(baseSeg.p0, baseSeg.p1, i / 40);
-          for (let j = 0; j <= 40; j++) {
-            const exponent = lerp(expSeg.p0, expSeg.p1, j / 40);
-            const v = cpow(base, exponent);
-            if (v) include(v);
-          }
-        }
-      }
-      if (visible.lineQuot) {
-        for (const curve of sampleQuotientCurve(A, B, curveTol)) {
-          for (const p of curve) include(p);
-        }
-      }
-      if (visible.lineExp) {
-        for (const curve of sampleExpCurve(A, B, curveTol)) {
-          for (const p of curve) include(p);
-        }
-      }
-      if (visible.lineLog) {
-        for (const curve of sampleLogCurve(A, B, curveTol)) {
-          for (const p of curve) include(p);
-        }
-      }
-      if (visible.regQuot) {
-        for (let i = 0; i <= 36; i++) {
-          const a = lerp(A.p0, A.p1, i / 36);
-          for (let j = 0; j <= 36; j++) {
-            const b = lerp(B.p0, B.p1, j / 36);
-            const v = div(a, b);
-            if (v && Math.hypot(v.re, v.im) <= REGION_MAGNITUDE_LIMIT) include(v);
-          }
-        }
-      }
-      if (visible.regExp) {
-        for (let i = 0; i <= 36; i++) {
-          const a = lerp(A.p0, A.p1, i / 36);
-          for (let j = 0; j <= 36; j++) {
-            const b = lerp(B.p0, B.p1, j / 36);
-            const v = cexp(add(a, b));
-            if (v && Math.hypot(v.re, v.im) <= REGION_MAGNITUDE_LIMIT) include(v);
-          }
-        }
-      }
-      if (visible.regLog) {
-        for (let i = 0; i <= 36; i++) {
-          const a = lerp(A.p0, A.p1, i / 36);
-          for (let j = 0; j <= 36; j++) {
-            const b = lerp(B.p0, B.p1, j / 36);
-            const v = clog(mul(a, b));
-            if (v) include(v);
-          }
-        }
-      }
+    const coreCx = (minX + maxX) / 2;
+    const coreCy = (minY + maxY) / 2;
+    const coreSpan = Math.max(maxX - minX, maxY - minY, 1.4);
+    const limit = 5 * coreSpan;
+    const curveTol = coreSpan * 0.01;
+    const ctxData = this.makeLineContext(curveTol);
+    const includeNearCore = (p: Complex) => {
+      if (Math.abs(p.re - coreCx) > limit || Math.abs(p.im - coreCy) > limit) return;
+      include(p);
+    };
+    for (const entry of entries) {
+      if (entry.fitCore) continue;
+      for (const p of collectPoints(entry, ctxData)) includeNearCore(p);
     }
 
     const minSpan = 1.4;
@@ -350,6 +234,7 @@ export class PlaneEngine {
     this.view.cx = (minX + maxX) / 2;
     this.view.cy = (minY + maxY) / 2;
     this.draw();
+    this.callbacks.onViewChange?.();
   }
 
   clear() {
@@ -363,6 +248,7 @@ export class PlaneEngine {
     this.callbacks.onDrawModeChange?.(this.drawMode);
     this.updateCursor();
     this.draw();
+    this.callbacks.onViewChange?.();
   }
 
   private notifySegments() {
@@ -389,50 +275,91 @@ export class PlaneEngine {
     }
   }
 
+  private currentScaleBucket() {
+    return Math.round(Math.log2(Math.max(this.view.scale, 1e-6)) * 2);
+  }
+
+  private hasAdaptiveCurveCache() {
+    return Object.keys(this.adaptiveCurves).length > 0;
+  }
+
   private ensureAdaptiveCurves() {
-    const bucket = Math.round(Math.log2(Math.max(this.view.scale, 1e-6)) * 2);
-    const key = `${this.segmentsKey()}|${bucket}`;
+    const key = this.segmentsKey();
     if (key !== this.adaptiveCurveKey) {
       this.adaptiveCurveKey = key;
       this.adaptiveCurves = {};
+      this.adaptiveCurveBucket = this.currentScaleBucket();
+    } else if (!this.hasAdaptiveCurveCache()) {
+      this.adaptiveCurveBucket = this.currentScaleBucket();
     }
   }
 
-  private getProductCurve(): Complex[] {
-    this.ensureStaticCurves();
-    if (!this.staticCurves.product && this.A && this.B) {
-      const N = 240;
-      const A = this.A;
-      const B = this.B;
-      const pts: Complex[] = new Array(N + 1);
-      for (let i = 0; i <= N; i++) pts[i] = productAt(A, B, i / N);
-      this.staticCurves.product = pts;
-    }
-    return this.staticCurves.product ?? [];
+  private makeLineContext(tolerance = CURVE_TOLERANCE_PX / this.view.scale): LineSampleContext {
+    return { A: this.A, B: this.B, powerC: this.powerC, tolerance };
   }
 
-  private getPowerCurves(kind: PowerKind): Complex[][] {
-    this.ensureStaticCurves();
-    const prop = kind === 'ab' ? 'powerAB' : 'powerBA';
-    if (!this.staticCurves[prop] && this.A && this.B) {
-      this.staticCurves[prop] = samplePowerCurve(kind, 300, this.A, this.B);
-    }
-    return this.staticCurves[prop] ?? [];
+  private makeRegionContext(): RegionContext {
+    return {
+      ...this.makeLineContext(),
+      toScreen: (p) => this.toScreen(p),
+      addScreenPolygon: (c, pts) => this.addScreenPolygon(c, pts),
+      addScreenPath: (c, pts) => this.addScreenPath(c, pts),
+      sampleBoundaryPath: (edges, tolerance) => this.sampleBoundaryPath(edges, tolerance),
+      drawAdaptiveRegion: (c, N, evalFn, hasJump, domainA, domainB) =>
+        this.drawAdaptiveRegion(c, N, evalFn, hasJump, domainA, domainB),
+    };
   }
 
-  private getAdaptiveCurves(kind: 'quot' | 'exp' | 'log'): Complex[][] {
+  private getCurveSeries(series: LineSeriesEntry): Complex[][] {
+    if (series.cache === 'static') {
+      this.ensureStaticCurves();
+      if (!this.staticCurves[series.key]) {
+        this.staticCurves[series.key] = series.sample(this.makeLineContext());
+      }
+      return this.staticCurves[series.key] ?? [];
+    }
     this.ensureAdaptiveCurves();
-    if (!this.adaptiveCurves[kind] && this.A && this.B) {
-      const tolerance = CURVE_TOLERANCE_PX / this.view.scale;
-      const curves =
-        kind === 'quot'
-          ? sampleQuotientCurve(this.A, this.B, tolerance)
-          : kind === 'exp'
-            ? sampleExpCurve(this.A, this.B, tolerance)
-            : sampleLogCurve(this.A, this.B, tolerance);
-      this.adaptiveCurves[kind] = curves;
+    if (!this.adaptiveCurves[series.key]) {
+      this.adaptiveCurves[series.key] = series.sample(this.makeLineContext());
     }
-    return this.adaptiveCurves[kind] ?? [];
+    return this.adaptiveCurves[series.key] ?? [];
+  }
+
+  private canShowSeries(series: SeriesEntry) {
+    if (!this.A) return false;
+    if (series.requiresB && !this.B) return false;
+    return true;
+  }
+
+  setPowerC(value: number) {
+    if (this.powerC === value) return;
+    this.powerC = value;
+    delete this.adaptiveCurves.lineRealPow;
+    this.draw();
+  }
+
+  getView(): View {
+    return { ...this.view };
+  }
+
+  setView(view: View) {
+    if (!Number.isFinite(view.cx) || !Number.isFinite(view.cy) || !Number.isFinite(view.scale) || view.scale <= 0) {
+      return;
+    }
+    this.view = {
+      cx: view.cx,
+      cy: view.cy,
+      scale: Math.max(0.03, Math.min(4000, view.scale)),
+    };
+    this.draw();
+  }
+
+  setSegments(A: Segment | null, B: Segment | null) {
+    this.A = cloneSeg(A);
+    this.B = cloneSeg(B);
+    this.drag = null;
+    this.hover = null;
+    this.draw();
   }
 
   private toScreen(p: Complex) {
@@ -734,149 +661,17 @@ export class PlaneEngine {
     return true;
   }
 
-  private drawSumRegion(c: CanvasRenderingContext2D) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    c.beginPath();
-    this.addScreenPolygon(c, [
-      this.toScreen(add(A.p0, B.p0)),
-      this.toScreen(add(A.p1, B.p0)),
-      this.toScreen(add(A.p1, B.p1)),
-      this.toScreen(add(A.p0, B.p1)),
-    ]);
-    c.fill();
-  }
-
-  private isSimpleQuad(p: { x: number; y: number }[]) {
-    const cross = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) =>
-      (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    const intersects = (
-      a: { x: number; y: number },
-      b: { x: number; y: number },
-      c: { x: number; y: number },
-      d: { x: number; y: number },
-    ) => {
-      const d1 = cross(a, b, c);
-      const d2 = cross(a, b, d);
-      const d3 = cross(c, d, a);
-      const d4 = cross(c, d, b);
-      return d1 * d2 < 0 && d3 * d4 < 0;
-    };
-    return !intersects(p[0], p[1], p[2], p[3]) && !intersects(p[1], p[2], p[3], p[0]);
-  }
-
-  private drawProductRegion(c: CanvasRenderingContext2D, N: number) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    const corners = [
-      mul(A.p0, B.p0),
-      mul(A.p1, B.p0),
-      mul(A.p1, B.p1),
-      mul(A.p0, B.p1),
-    ];
-    const screenCorners = corners.map((p) => this.toScreen(p));
-    if (this.isSimpleQuad(screenCorners)) {
-      c.beginPath();
-      if (this.addScreenPolygon(c, screenCorners)) c.fill();
-      return;
-    }
-    const as: Complex[] = new Array(N + 1);
-    const bs: Complex[] = new Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      as[i] = lerp(A.p0, A.p1, t);
-      bs[i] = lerp(B.p0, B.p1, t);
-    }
-    let pending = 0;
-    c.beginPath();
-    for (let i = 0; i < N; i++) {
-      for (let j = 0; j < N; j++) {
-        const added = this.addScreenPolygon(c, [
-          this.toScreen(mul(as[i], bs[j])),
-          this.toScreen(mul(as[i + 1], bs[j])),
-          this.toScreen(mul(as[i + 1], bs[j + 1])),
-          this.toScreen(mul(as[i], bs[j + 1])),
-        ]);
-        if (added && ++pending >= REGION_BATCH) {
-          c.fill();
-          c.beginPath();
-          pending = 0;
-        }
-      }
-    }
-    if (pending > 0) c.fill();
-  }
-
-  private drawPowerRegionGrid(c: CanvasRenderingContext2D, kind: PowerKind, N: number) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    const baseSeg = kind === 'ab' ? A : B;
-    const expSeg = kind === 'ab' ? B : A;
-    const base: Complex[] = new Array(N + 1);
-    const exp: Complex[] = new Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      base[i] = lerp(baseSeg.p0, baseSeg.p1, t);
-      exp[i] = lerp(expSeg.p0, expSeg.p1, t);
-    }
-    const cut = new Uint8Array(N);
-    for (let i = 0; i < N; i++) {
-      cut[i] = crossesBranchCut(base[i], base[i + 1]) ? 1 : 0;
-    }
-    const row = N + 1;
-    const vals: (Complex | null)[] = new Array(row * row);
-    for (let i = 0; i <= N; i++) {
-      for (let j = 0; j <= N; j++) {
-        vals[i * row + j] = cpow(base[i], exp[j]);
-      }
-    }
-    let pending = 0;
-    c.beginPath();
-    for (let i = 0; i < N; i++) {
-      if (cut[i]) continue;
-      for (let j = 0; j < N; j++) {
-        const v00 = vals[i * row + j];
-        const v10 = vals[(i + 1) * row + j];
-        const v11 = vals[(i + 1) * row + j + 1];
-        const v01 = vals[i * row + j + 1];
-        if (!v00 || !v10 || !v11 || !v01) continue;
-        const added = this.addScreenPolygon(c, [
-          this.toScreen(v00),
-          this.toScreen(v10),
-          this.toScreen(v11),
-          this.toScreen(v01),
-        ]);
-        if (added && ++pending >= REGION_BATCH) {
-          c.fill();
-          c.beginPath();
-          pending = 0;
-        }
-      }
-    }
-    if (pending > 0) c.fill();
-  }
-
-  private drawDiffRegion(c: CanvasRenderingContext2D) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    c.beginPath();
-    this.addScreenPolygon(c, [
-      this.toScreen(sub(A.p0, B.p0)),
-      this.toScreen(sub(A.p1, B.p0)),
-      this.toScreen(sub(A.p1, B.p1)),
-      this.toScreen(sub(A.p0, B.p1)),
-    ]);
-    c.fill();
-  }
-
   private drawAdaptiveRegion(
     c: CanvasRenderingContext2D,
     N: number,
     evalFn: (a: Complex, b: Complex) => Complex | null,
     hasJump?: (a0: Complex, b0: Complex, a1: Complex, b1: Complex) => boolean,
+    domainA?: Segment,
+    domainB?: Segment,
   ) {
-    const { A, B } = this;
-    if (!A || !B) return;
+    const segA = domainA ?? this.A;
+    const segB = domainB ?? this.B;
+    if (!segA || !segB) return;
     const maxDepth = ADAPTIVE_MAX_DEPTH;
     let pending = 0;
     c.beginPath();
@@ -965,11 +760,11 @@ export class PlaneEngine {
     }
 
     for (let i = 0; i < N; i++) {
-      const a0 = lerp(A.p0, A.p1, i / N);
-      const a1 = lerp(A.p0, A.p1, (i + 1) / N);
+      const a0 = lerp(segA.p0, segA.p1, i / N);
+      const a1 = lerp(segA.p0, segA.p1, (i + 1) / N);
       for (let j = 0; j < N; j++) {
-        const b0 = lerp(B.p0, B.p1, j / N);
-        const b1 = lerp(B.p0, B.p1, (j + 1) / N);
+        const b0 = lerp(segB.p0, segB.p1, j / N);
+        const b1 = lerp(segB.p0, segB.p1, (j + 1) / N);
         addCell(a0, b0, a1, b1, 0);
       }
     }
@@ -1019,413 +814,14 @@ export class PlaneEngine {
     return pts.length >= 3 ? pts : null;
   }
 
-  private distanceFromOriginToSegment(seg: Segment) {
-    const dx = seg.p1.re - seg.p0.re;
-    const dy = seg.p1.im - seg.p0.im;
-    const len2 = dx * dx + dy * dy;
-    let t = len2 > 0 ? -(seg.p0.re * dx + seg.p0.im * dy) / len2 : 0;
-    t = Math.max(0, Math.min(1, t));
-    return Math.hypot(seg.p0.re + t * dx, seg.p0.im + t * dy);
-  }
-
-  private drawQuotientRegion(c: CanvasRenderingContext2D) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    if (this.distanceFromOriginToSegment(B) > 1e-9) {
-      const tolerance = CURVE_TOLERANCE_PX / this.view.scale;
-      const path = this.sampleBoundaryPath(
-        [
-          {
-            rawAt: (t) => lerp(A.p0, A.p1, t),
-            valueAt: (a) => div(a, B.p0),
-          },
-          {
-            rawAt: (t) => lerp(B.p0, B.p1, t),
-            valueAt: (b) => div(A.p1, b),
-            hasJump: crossesOriginSegment,
-          },
-          {
-            rawAt: (t) => lerp(A.p1, A.p0, t),
-            valueAt: (a) => div(a, B.p1),
-          },
-          {
-            rawAt: (t) => lerp(B.p1, B.p0, t),
-            valueAt: (b) => div(A.p0, b),
-            hasJump: crossesOriginSegment,
-          },
-        ],
-        tolerance,
-      );
-      if (path && this.addScreenPath(c, path)) {
-        c.fill();
-        return;
-      }
-    }
-    this.drawAdaptiveRegion(c, ADAPTIVE_REGION_N, div, (_a0, b0, _a1, b1) =>
-      crossesOriginSegment(b0, b1),
-    );
-  }
-
-  private drawExpRegion(c: CanvasRenderingContext2D) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    const tolerance = CURVE_TOLERANCE_PX / this.view.scale;
-    const edges: [Complex, Complex, Complex, Complex][] = [
-      [A.p0, B.p0, A.p1, B.p0],
-      [A.p1, B.p0, A.p1, B.p1],
-      [A.p1, B.p1, A.p0, B.p1],
-      [A.p0, B.p1, A.p0, B.p0],
-    ];
-    const path = this.sampleBoundaryPath(
-      edges.map(([a0, b0, a1, b1]) => ({
-        rawAt: (t: number) => add(lerp(a0, a1, t), lerp(b0, b1, t)),
-        valueAt: (raw: Complex) => cexp(raw),
-      })),
-      tolerance,
-    );
-    if (path && this.addScreenPath(c, path)) {
-      c.fill();
-      return;
-    }
-    this.drawAdaptiveRegion(c, ADAPTIVE_REGION_N, (a, b) => cexp(add(a, b)));
-  }
-
-  private branchPower(base: Complex, exponent: Complex, cutSide: number): Complex | null {
-    const r = Math.hypot(base.re, base.im);
-    if (r === 0) return exponent.re > 0 ? { re: 0, im: 0 } : null;
-    const onNegativeAxis = Math.abs(base.im) <= 1e-12 && base.re < 0;
-    const arg = onNegativeAxis && cutSide !== 0 ? cutSide * Math.PI : Math.atan2(base.im, base.re);
-    const logBase: Complex = { re: Math.log(r), im: arg };
-    return cexp(mul(exponent, logBase));
-  }
-
-  private basePowerIntervals(seg: Segment): { t0: number; t1: number; cutSide: number }[] | null {
-    const cuts: number[] = [];
-    const y0 = seg.p0.im;
-    const y1 = seg.p1.im;
-    const dy = y1 - y0;
-    if (Math.abs(dy) < 1e-12) {
-      if (Math.abs(y0) < 1e-12) {
-        const x0 = seg.p0.re;
-        const x1 = seg.p1.re;
-        const dx = x1 - x0;
-        if (Math.abs(dx) > 1e-14) {
-          const tZero = -x0 / dx;
-          if (tZero > 1e-9 && tZero < 1 - 1e-9) cuts.push(tZero);
-        }
-      }
-    } else {
-      const t = -y0 / dy;
-      if (t > 1e-9 && t < 1 - 1e-9) {
-        const x = seg.p0.re + t * (seg.p1.re - seg.p0.re);
-        if (x <= 0) cuts.push(t);
-      }
-    }
-    const bounds = [0, ...cuts, 1];
-    const intervals: { t0: number; t1: number; cutSide: number }[] = [];
-    for (let i = 0; i < bounds.length - 1; i++) {
-      const t0 = bounds[i];
-      const t1 = bounds[i + 1];
-      const mid = lerp(seg.p0, seg.p1, (t0 + t1) / 2);
-      const cutSide = mid.im < -1e-12 ? -1 : 1;
-      intervals.push({ t0, t1, cutSide });
-    }
-    return intervals;
-  }
-
-  private drawPowerRegion(c: CanvasRenderingContext2D, kind: PowerKind) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    const baseSeg = kind === 'ab' ? A : B;
-    const expSeg = kind === 'ab' ? B : A;
-    const intervals = this.basePowerIntervals(baseSeg);
-    const tolerance = CURVE_TOLERANCE_PX / this.view.scale;
-    const paths: { x: number; y: number }[][] = [];
-    let ok = !!intervals;
-    if (intervals) {
-      for (const { t0, t1, cutSide } of intervals) {
-        const b0 = lerp(baseSeg.p0, baseSeg.p1, t0);
-        const b1 = lerp(baseSeg.p0, baseSeg.p1, t1);
-        if (Math.hypot(b0.re, b0.im) < 1e-12 || Math.hypot(b1.re, b1.im) < 1e-12) {
-          ok = false;
-          break;
-        }
-        const path = this.sampleBoundaryPath(
-          [
-            {
-              rawAt: (t) => lerp(b0, b1, t),
-              valueAt: (base) => this.branchPower(base, expSeg.p0, cutSide),
-            },
-            {
-              rawAt: (t) => lerp(expSeg.p0, expSeg.p1, t),
-              valueAt: (exponent) => this.branchPower(b1, exponent, cutSide),
-            },
-            {
-              rawAt: (t) => lerp(b1, b0, t),
-              valueAt: (base) => this.branchPower(base, expSeg.p1, cutSide),
-            },
-            {
-              rawAt: (t) => lerp(expSeg.p1, expSeg.p0, t),
-              valueAt: (exponent) => this.branchPower(b0, exponent, cutSide),
-            },
-          ],
-          tolerance,
-        );
-        if (!path) {
-          ok = false;
-          break;
-        }
-        paths.push(path);
-      }
-    }
-    if (ok) {
-      for (const path of paths) {
-        if (this.addScreenPath(c, path)) c.fill();
-      }
-      return;
-    }
-    this.drawPowerRegionGrid(c, kind, POWER_REGION_N);
-  }
-
-  private drawLogRegion(c: CanvasRenderingContext2D) {
-    const { A, B } = this;
-    if (!A || !B) return;
-    const maxDepth = ADAPTIVE_MAX_DEPTH;
-    let pending = 0;
-    c.beginPath();
-
-    const midpoint = (p: Complex, q: Complex): Complex => ({
-      re: (p.re + q.re) / 2,
-      im: (p.im + q.im) / 2,
-    });
-    const dist = (p: { x: number; y: number }, q: { x: number; y: number }) =>
-      Math.hypot(p.x - q.x, p.y - q.y);
-    const evalWorld = (a: Complex, b: Complex) => clog(mul(a, b));
-    const evalScreen = (a: Complex, b: Complex) => {
-      const v = evalWorld(a, b);
-      if (!v || Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) return null;
-      return this.toScreen(v);
-    };
-    const flushIfNeeded = () => {
-      if (pending >= REGION_BATCH) {
-        c.fill();
-        c.beginPath();
-        pending = 0;
-      }
-    };
-    const addQuad = (
-      s00: { x: number; y: number },
-      s10: { x: number; y: number },
-      s11: { x: number; y: number },
-      s01: { x: number; y: number },
-    ) => {
-      if (this.addScreenPolygon(c, [s00, s10, s11, s01])) {
-        pending++;
-        flushIfNeeded();
-      }
-    };
-    const hasJump = (a0: Complex, b0: Complex, a1: Complex, b1: Complex) => {
-      const z00 = mul(a0, b0);
-      const z10 = mul(a1, b0);
-      const z11 = mul(a1, b1);
-      const z01 = mul(a0, b1);
-      return (
-        crossesBranchCut(z00, z10) ||
-        crossesBranchCut(z10, z11) ||
-        crossesBranchCut(z11, z01) ||
-        crossesBranchCut(z01, z00)
-      );
-    };
-
-    interface UvPoint {
-      u: number;
-      v: number;
-      onCut?: boolean;
-    }
-
-    const addMappedPolygon = (poly: UvPoint[], a0: Complex, b0: Complex, a1: Complex, b1: Complex) => {
-      let imSign = 0;
-      for (const p of poly) {
-        if (p.onCut) continue;
-        const a = lerp(a0, a1, p.u);
-        const b = lerp(b0, b1, p.v);
-        const z = mul(a, b);
-        if (Math.abs(z.im) > 1e-12) {
-          imSign = z.im > 0 ? 1 : -1;
-          break;
-        }
-      }
-      if (imSign === 0) return;
-      const screens: { x: number; y: number }[] = [];
-      for (const p of poly) {
-        const a = lerp(a0, a1, p.u);
-        const b = lerp(b0, b1, p.v);
-        const v = evalWorld(a, b);
-        if (!v || Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) return;
-        const mapped = p.onCut ? { re: v.re, im: imSign > 0 ? Math.PI : -Math.PI } : v;
-        screens.push(this.toScreen(mapped));
-      }
-      if (this.addScreenPolygon(c, screens)) {
-        pending++;
-        flushIfNeeded();
-      }
-    };
-
-    const splitCutCell = (a0: Complex, b0: Complex, a1: Complex, b1: Complex) => {
-      const uvCorners: UvPoint[] = [
-        { u: 0, v: 0 },
-        { u: 1, v: 0 },
-        { u: 1, v: 1 },
-        { u: 0, v: 1 },
-      ];
-      const zCorners = [
-        mul(a0, b0),
-        mul(a1, b0),
-        mul(a1, b1),
-        mul(a0, b1),
-      ];
-      const crossings: UvPoint[] = [];
-      const addCrossing = (p: UvPoint) => {
-        if (!crossings.some((q) => Math.hypot(q.u - p.u, q.v - p.v) < 1e-7)) crossings.push(p);
-      };
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4;
-        const za = zCorners[i];
-        const zb = zCorners[j];
-        const dIm = za.im - zb.im;
-        if (Math.abs(dIm) < 1e-12) {
-          if (Math.abs(za.im) < 1e-12 && Math.max(za.re, zb.re) < 0) return;
-          continue;
-        }
-        const t = za.im / dIm;
-        if (t < -1e-9 || t > 1 + 1e-9) continue;
-        const tc = Math.min(1, Math.max(0, t));
-        const re = za.re + tc * (zb.re - za.re);
-        if (re > 0) continue;
-        const pa = uvCorners[i];
-        const pb = uvCorners[j];
-        addCrossing({ u: pa.u + tc * (pb.u - pa.u), v: pa.v + tc * (pb.v - pa.v) });
-      }
-      if (crossings.length !== 2) return;
-      const [c1, c2] = crossings;
-      const du = c2.u - c1.u;
-      const dv = c2.v - c1.v;
-      if (du * du + dv * dv < 1e-14) return;
-      const lineVal = (p: UvPoint) => du * (p.v - c1.v) - dv * (p.u - c1.u);
-      const clipHalf = (keepPositive: boolean) => {
-        const out: UvPoint[] = [];
-        for (let i = 0; i < uvCorners.length; i++) {
-          const prev = uvCorners[(i + uvCorners.length - 1) % uvCorners.length];
-          const cur = uvCorners[i];
-          const vPrev = lineVal(prev);
-          const vCur = lineVal(cur);
-          const prevInside = keepPositive ? vPrev >= -1e-12 : vPrev <= 1e-12;
-          const curInside = keepPositive ? vCur >= -1e-12 : vCur <= 1e-12;
-          const intersect = (): UvPoint => {
-            const t = vPrev / (vPrev - vCur);
-            return {
-              u: prev.u + t * (cur.u - prev.u),
-              v: prev.v + t * (cur.v - prev.v),
-              onCut: true,
-            };
-          };
-          if (curInside) {
-            if (!prevInside) out.push(intersect());
-            out.push({ ...cur, onCut: Math.abs(vCur) <= 1e-9 });
-          } else if (prevInside) {
-            out.push(intersect());
-          }
-        }
-        return out;
-      };
-      for (const keepPositive of [true, false]) {
-        const poly = clipHalf(keepPositive);
-        if (poly.length >= 3) addMappedPolygon(poly, a0, b0, a1, b1);
-      }
-    };
-
-    const subdivide = (a0: Complex, b0: Complex, a1: Complex, b1: Complex, depth: number) => {
-      const ma = midpoint(a0, a1);
-      const mb = midpoint(b0, b1);
-      const next = depth + 1;
-      addCell(a0, b0, ma, mb, next);
-      addCell(ma, b0, a1, mb, next);
-      addCell(a0, mb, ma, b1, next);
-      addCell(ma, mb, a1, b1, next);
-    };
-
-    function addCell(a0: Complex, b0: Complex, a1: Complex, b1: Complex, depth: number) {
-      if (hasJump(a0, b0, a1, b1)) {
-        if (depth < maxDepth) subdivide(a0, b0, a1, b1, depth);
-        else splitCutCell(a0, b0, a1, b1);
-        return;
-      }
-      const s00 = evalScreen(a0, b0);
-      const s10 = evalScreen(a1, b0);
-      const s11 = evalScreen(a1, b1);
-      const s01 = evalScreen(a0, b1);
-      if (!s00 || !s10 || !s11 || !s01) {
-        if (depth < maxDepth) subdivide(a0, b0, a1, b1, depth);
-        return;
-      }
-      if (depth < maxDepth) {
-        const ma = midpoint(a0, a1);
-        const mb = midpoint(b0, b1);
-        const m0 = evalScreen(ma, b0);
-        const m1 = evalScreen(a1, mb);
-        const m2 = evalScreen(ma, b1);
-        const m3 = evalScreen(a0, mb);
-        let needSubdivide = !m0 || !m1 || !m2 || !m3;
-        const corners = [s00, s10, s11, s01];
-        if (!needSubdivide) {
-          for (let k = 0; k < 4; k++) {
-            if (dist(corners[k], corners[(k + 1) % 4]) > ADAPTIVE_MAX_EDGE_PX) {
-              needSubdivide = true;
-              break;
-            }
-          }
-        }
-        if (!needSubdivide && m0 && m1 && m2 && m3) {
-          const mids = [m0, m1, m2, m3];
-          for (let k = 0; k < 4; k++) {
-            const p = corners[k];
-            const q = corners[(k + 1) % 4];
-            const chordMid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-            if (dist(mids[k], chordMid) > ADAPTIVE_MAX_DEVIATION_PX) {
-              needSubdivide = true;
-              break;
-            }
-          }
-        }
-        if (needSubdivide) {
-          subdivide(a0, b0, a1, b1, depth);
-          return;
-        }
-      }
-      addQuad(s00, s10, s11, s01);
-    }
-
-    for (let i = 0; i < ADAPTIVE_REGION_N; i++) {
-      const a0 = lerp(A.p0, A.p1, i / ADAPTIVE_REGION_N);
-      const a1 = lerp(A.p0, A.p1, (i + 1) / ADAPTIVE_REGION_N);
-      for (let j = 0; j < ADAPTIVE_REGION_N; j++) {
-        const b0 = lerp(B.p0, B.p1, j / ADAPTIVE_REGION_N);
-        const b1 = lerp(B.p0, B.p1, (j + 1) / ADAPTIVE_REGION_N);
-        addCell(a0, b0, a1, b1, 0);
-      }
-    }
-    if (pending > 0) c.fill();
-  }
-
-  private computeRegionKey() {
-    const { A, B, W, H, DPR, view, visible } = this;
+  private computeRegionBaseKey() {
+    const { A, B, W, H, DPR, visible } = this;
     const aKey = A ? `${A.p0.re},${A.p0.im},${A.p1.re},${A.p1.im}` : '-';
     const bKey = B ? `${B.p0.re},${B.p0.im},${B.p1.re},${B.p1.im}` : '-';
     return [
       W,
       H,
       DPR,
-      view.scale,
       aKey,
       bKey,
       visible.regSum ? 1 : 0,
@@ -1439,24 +835,48 @@ export class PlaneEngine {
     ].join('|');
   }
 
+  private regionPanFits() {
+    const rv = this.regionView;
+    if (!rv || rv.scale !== this.view.scale) return false;
+    const dx = (this.view.cx - rv.cx) * this.view.scale;
+    const dy = (this.view.cy - rv.cy) * this.view.scale;
+    return Math.abs(dx) <= this.regionMargin && Math.abs(dy) <= this.regionMargin;
+  }
+
+  private scheduleSettle() {
+    if (this.settleTimer !== null) window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = null;
+      const baseKey = this.computeRegionBaseKey();
+      if (baseKey !== this.regionBaseKey) {
+        this.regionBaseKey = baseKey;
+        this.regionKey = `${baseKey}|${this.view.scale}`;
+        this.rebuildRegionLayer();
+      } else if (this.regionHasContent) {
+        const fullKey = `${baseKey}|${this.view.scale}`;
+        if (fullKey !== this.regionKey || !this.regionPanFits()) {
+          this.regionKey = fullKey;
+          this.rebuildRegionLayer();
+        }
+      }
+      const bucket = this.currentScaleBucket();
+      if (bucket !== this.adaptiveCurveBucket) {
+        this.adaptiveCurveBucket = bucket;
+        if (this.hasAdaptiveCurveCache()) this.adaptiveCurves = {};
+      }
+      this.draw();
+    }, 140);
+  }
+
   private rebuildRegionLayer() {
     const viewW = this.W;
     const viewH = this.H;
     this.regionView = { ...this.view };
+    this.regionViewportW = viewW;
+    this.regionViewportH = viewH;
     this.regionMargin = Math.max(120, Math.min(360, Math.min(viewW, viewH) * 0.35));
     const { A, B, visible } = this;
-    const hasVisibleRegions = !!(
-      A &&
-      B &&
-      (visible.regSum ||
-        visible.regProd ||
-        visible.regDiff ||
-        visible.regQuot ||
-        visible.regPowAB ||
-        visible.regPowBA ||
-        visible.regExp ||
-        visible.regLog)
-    );
+    const hasVisibleRegions = !!(A && B && REGION_SERIES.some((series) => visible[series.key]));
     if (!hasVisibleRegions) {
       if (this.regionHasContent) {
         this.regionCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1467,6 +887,8 @@ export class PlaneEngine {
     }
     const layerW = viewW + 2 * this.regionMargin;
     const layerH = viewH + 2 * this.regionMargin;
+    this.regionLayerCssW = layerW;
+    this.regionLayerCssH = layerH;
     const pxW = Math.max(1, Math.round(layerW * this.DPR));
     const pxH = Math.max(1, Math.round(layerH * this.DPR));
     if (this.maskCanvas.width !== pxW || this.maskCanvas.height !== pxH) {
@@ -1498,63 +920,14 @@ export class PlaneEngine {
     this.W = layerW;
     this.H = layerH;
     try {
-      if (visible.regSum) paint(COLORS.sum, (c) => this.drawSumRegion(c));
-      if (visible.regProd) paint(COLORS.prod, (c) => this.drawProductRegion(c, PRODUCT_REGION_N));
-      if (visible.regDiff) paint(COLORS.diff, (c) => this.drawDiffRegion(c));
-      if (visible.regQuot) paint(COLORS.quot, (c) => this.drawQuotientRegion(c));
-      if (visible.regPowAB) paint(COLORS.powAB, (c) => this.drawPowerRegion(c, 'ab'));
-      if (visible.regPowBA) paint(COLORS.powBA, (c) => this.drawPowerRegion(c, 'ba'));
-      if (visible.regExp) paint(COLORS.exp, (c) => this.drawExpRegion(c));
-      if (visible.regLog) paint(COLORS.log, (c) => this.drawLogRegion(c));
+      const ctxData = this.makeRegionContext();
+      for (const series of REGION_SERIES) {
+        if (!visible[series.key]) continue;
+        paint(series.color, (c) => series.paint(ctxData, c));
+      }
     } finally {
       this.W = viewW;
       this.H = viewH;
-    }
-  }
-
-  private drawSumProduct() {
-    const { ctx, A, B, visible } = this;
-    if (!A || !B) return;
-    if (visible.lineSum) {
-      const s0 = this.toScreen(sumAt(A, B, 0));
-      const s1 = this.toScreen(sumAt(A, B, 1));
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = COLORS.sum;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = COLORS.sum;
-      ctx.shadowBlur = 7;
-      ctx.beginPath();
-      ctx.moveTo(s0.x, s0.y);
-      ctx.lineTo(s1.x, s1.y);
-      ctx.stroke();
-      ctx.restore();
-      this.drawDot(s0, COLORS.sum, 4);
-      this.drawDot(s1, COLORS.sum, 4);
-    }
-
-    if (visible.lineProd) {
-      const curve = this.getProductCurve();
-      if (curve.length >= 2) {
-        const p0 = this.toScreen(curve[0]);
-        ctx.save();
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = COLORS.prod;
-        ctx.lineWidth = 3;
-        ctx.shadowColor = COLORS.prod;
-        ctx.shadowBlur = 7;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        for (let i = 1; i < curve.length; i++) {
-          const p = this.toScreen(curve[i]);
-          ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-        ctx.restore();
-        this.drawDot(p0, COLORS.prod, 4);
-        this.drawDot(this.toScreen(curve[curve.length - 1]), COLORS.prod, 4);
-      }
     }
   }
 
@@ -1581,56 +954,20 @@ export class PlaneEngine {
     ctx.restore();
   }
 
-  private drawPowers() {
-    const { A, B, visible } = this;
-    if (!A || !B) return;
-    const specs: [PowerKind, string, boolean][] = [
-      ['ab', COLORS.powAB, visible.linePowAB],
-      ['ba', COLORS.powBA, visible.linePowBA],
-    ];
-    for (const [kind, color, shown] of specs) {
-      if (!shown) continue;
-      const curves = this.getPowerCurves(kind);
-      this.strokeCurves(curves, color, 3);
-      for (const curve of curves) {
-        if (curve.length < 2) continue;
-        this.drawDot(this.toScreen(curve[0]), color, 4);
-        this.drawDot(this.toScreen(curve[curve.length - 1]), color, 4);
-      }
+  private drawCurveSet(curves: Complex[][], color: string) {
+    this.strokeCurves(curves, color, 3);
+    for (const curve of curves) {
+      if (curve.length < 2) continue;
+      this.drawDot(this.toScreen(curve[0]), color, 4);
+      this.drawDot(this.toScreen(curve[curve.length - 1]), color, 4);
     }
   }
 
-  private drawExtraLines() {
-    const { ctx, A, B, visible } = this;
-    if (!A || !B) return;
-    if (visible.lineDiff) {
-      const d0 = this.toScreen(sub(A.p0, B.p0));
-      const d1 = this.toScreen(sub(A.p1, B.p1));
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = COLORS.diff;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = COLORS.diff;
-      ctx.shadowBlur = 7;
-      ctx.beginPath();
-      ctx.moveTo(d0.x, d0.y);
-      ctx.lineTo(d1.x, d1.y);
-      ctx.stroke();
-      ctx.restore();
-      this.drawDot(d0, COLORS.diff, 4);
-      this.drawDot(d1, COLORS.diff, 4);
+  private drawSeriesLines() {
+    for (const series of LINE_SERIES) {
+      if (!this.visible[series.key] || !this.canShowSeries(series)) continue;
+      this.drawCurveSet(this.getCurveSeries(series), series.color);
     }
-    const strokeSet = (curves: Complex[][], color: string) => {
-      this.strokeCurves(curves, color, 3);
-      for (const curve of curves) {
-        if (curve.length < 2) continue;
-        this.drawDot(this.toScreen(curve[0]), color, 4);
-        this.drawDot(this.toScreen(curve[curve.length - 1]), color, 4);
-      }
-    };
-    if (visible.lineQuot) strokeSet(this.getAdaptiveCurves('quot'), COLORS.quot);
-    if (visible.lineExp) strokeSet(this.getAdaptiveCurves('exp'), COLORS.exp);
-    if (visible.lineLog) strokeSet(this.getAdaptiveCurves('log'), COLORS.log);
   }
 
   private drawSegment(name: SegName, seg: Segment, color: string) {
@@ -1719,34 +1056,20 @@ export class PlaneEngine {
   }
 
   private drawAlphaMarkers() {
-    const { A, B, alpha, visible } = this;
-    if (!A || !B) return;
+    const { A, B, alpha, visible, powerC } = this;
+    if (B) {
+      const b = lerp(B.p0, B.p1, alpha);
+      if (visible.lineB) this.drawMarkerAt(b, COLORS.b, 5);
+    }
+    if (!A) return;
     const a = lerp(A.p0, A.p1, alpha);
-    const b = lerp(B.p0, B.p1, alpha);
     if (visible.lineA) this.drawMarkerAt(a, COLORS.a, 5);
-    if (visible.lineB) this.drawMarkerAt(b, COLORS.b, 5);
-    if (visible.lineSum) this.drawMarkerAt(add(a, b), COLORS.sum, 6);
-    if (visible.lineProd) this.drawMarkerAt(mul(a, b), COLORS.prod, 6);
-    if (visible.lineDiff) this.drawMarkerAt(sub(a, b), COLORS.diff, 6);
-    if (visible.lineQuot) {
-      const q = div(a, b);
-      if (q) this.drawMarkerAt(q, COLORS.quot, 6);
-    }
-    if (visible.lineExp) {
-      const e = cexp(add(a, b));
-      if (e) this.drawMarkerAt(e, COLORS.exp, 6);
-    }
-    if (visible.lineLog) {
-      const l = clog(mul(a, b));
-      if (l) this.drawMarkerAt(l, COLORS.log, 6);
-    }
-    if (visible.linePowAB) {
-      const ab = cpow(a, b);
-      if (ab) this.drawMarkerAt(ab, COLORS.powAB, 6);
-    }
-    if (visible.linePowBA) {
-      const ba = cpow(b, a);
-      if (ba) this.drawMarkerAt(ba, COLORS.powBA, 6);
+    const b = B ? lerp(B.p0, B.p1, alpha) : null;
+    for (const series of LINE_SERIES) {
+      if (!visible[series.key]) continue;
+      if (series.requiresB && !b) continue;
+      const value = series.evaluate(a, b, powerC);
+      if (value) this.drawMarkerAt(value, series.color, 6);
     }
   }
 
@@ -1781,39 +1104,73 @@ export class PlaneEngine {
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const key = this.computeRegionKey();
-    const regionView = this.regionView;
-    let panFits = false;
-    if (regionView && regionView.scale === this.view.scale) {
-      const dx = (this.view.cx - regionView.cx) * this.view.scale;
-      const dy = (this.view.cy - regionView.cy) * this.view.scale;
-      panFits = Math.abs(dx) <= this.regionMargin && Math.abs(dy) <= this.regionMargin;
-    }
-    if (key !== this.regionKey || (!panFits && this.regionHasContent)) {
-      this.regionKey = key;
+    const baseKey = this.computeRegionBaseKey();
+    const fullKey = `${baseKey}|${this.view.scale}`;
+    if (baseKey !== this.regionBaseKey) {
+      this.regionBaseKey = baseKey;
+      this.regionKey = fullKey;
+      if (this.settleTimer !== null) {
+        window.clearTimeout(this.settleTimer);
+        this.settleTimer = null;
+      }
       this.rebuildRegionLayer();
     }
+    let needsSettle = false;
+    if (this.regionHasContent && (fullKey !== this.regionKey || !this.regionPanFits())) {
+      needsSettle = true;
+    }
+    if (
+      this.hasAdaptiveCurveCache() &&
+      this.currentScaleBucket() !== this.adaptiveCurveBucket
+    ) {
+      needsSettle = true;
+    }
+    if (needsSettle) this.scheduleSettle();
     if (this.regionHasContent && this.regionView) {
       const rv = this.regionView;
-      const dx = (this.view.cx - rv.cx) * this.view.scale;
-      const dy = (this.view.cy - rv.cy) * this.view.scale;
-      const pxX = Math.round((-this.regionMargin - dx) * this.DPR);
-      const pxY = Math.round((-this.regionMargin + dy) * this.DPR);
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(this.regionLayer, pxX, pxY);
-      ctx.restore();
+      if (rv.scale === this.view.scale) {
+        const dx = (this.view.cx - rv.cx) * this.view.scale;
+        const dy = (this.view.cy - rv.cy) * this.view.scale;
+        const pxX = Math.round((-this.regionMargin - dx) * this.DPR);
+        const pxY = Math.round((-this.regionMargin + dy) * this.DPR);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(this.regionLayer, pxX, pxY);
+        ctx.restore();
+      } else {
+        const k = this.view.scale / rv.scale;
+        const dx0 =
+          this.W / 2 +
+          (rv.cx - this.view.cx) * this.view.scale -
+          (this.regionMargin + this.regionViewportW / 2) * k;
+        const dy0 =
+          this.H / 2 +
+          (this.view.cy - rv.cy) * this.view.scale -
+          (this.regionMargin + this.regionViewportH / 2) * k;
+        const dw = this.regionLayerCssW * k;
+        const dh = this.regionLayerCssH * k;
+        ctx.save();
+        ctx.setTransform(this.DPR, 0, 0, this.DPR, 0, 0);
+        ctx.drawImage(
+          this.regionLayer,
+          0,
+          0,
+          this.regionLayer.width,
+          this.regionLayer.height,
+          dx0,
+          dy0,
+          dw,
+          dh,
+        );
+        ctx.restore();
+      }
     }
 
     this.drawGrid();
-    if (A && B) {
-      this.drawPowers();
-      this.drawSumProduct();
-      this.drawExtraLines();
-    }
+    this.drawSeriesLines();
     if (A && visible.lineA) this.drawSegment('A', A, COLORS.a);
     if (B && visible.lineB) this.drawSegment('B', B, COLORS.b);
-    if (A && B) this.drawAlphaMarkers();
+    this.drawAlphaMarkers();
     this.drawPreview();
   }
 
@@ -1939,6 +1296,7 @@ export class PlaneEngine {
       this.view.cx = this.drag.cx - (this.pointer.x - this.drag.startX) / this.view.scale;
       this.view.cy = this.drag.cy + (this.pointer.y - this.drag.startY) / this.view.scale;
       this.draw();
+      this.callbacks.onViewChange?.();
       return;
     }
     if (this.drag.kind === 'new') {
@@ -2088,5 +1446,6 @@ export class PlaneEngine {
     this.pointer = pos;
     this.updateCursor();
     this.draw();
+    this.callbacks.onViewChange?.();
   };
 }

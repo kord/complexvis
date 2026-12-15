@@ -17,6 +17,9 @@
     --quot: #e879f9;
     --exp: #7dd3fc;
     --log: #fde047;
+    --real-pow: #8b5cf6;
+    --recip: #06b6d4;
+    --dot-cross: #f43f5e;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -132,6 +135,9 @@
   .swatch.quot { background: var(--quot); }
   .swatch.exp { background: var(--exp); }
   .swatch.log { background: var(--log); }
+  .swatch.real-pow { background: var(--real-pow); }
+  .swatch.recip { background: var(--recip); }
+  .swatch.dot-cross { background: var(--dot-cross); }
   .stage {
     position: relative;
     height: clamp(380px, 64vh, 680px);
@@ -196,14 +202,18 @@
   .btn-ghost:hover:not(:disabled) { background: #1a2233; }
   .btn-ghost.active { background: rgba(176, 140, 255, 0.15); border-color: rgba(176, 140, 255, 0.85); color: #e2d6ff; }
   .alpha-label { font-size: 16px; font-weight: 600; color: #d6dded; padding: 0 2px 0 0; }
-  #alpha {
+  #alpha,
+  #powerC {
     flex: 1 1 180px;
     min-width: 130px;
     height: 22px;
     accent-color: var(--sum);
     cursor: pointer;
   }
-  #alpha:disabled { cursor: not-allowed; opacity: 0.45; }
+  #powerC { accent-color: var(--real-pow); }
+  #alpha:disabled,
+  #powerC:disabled { cursor: not-allowed; opacity: 0.45; }
+  .param-note { color: var(--muted-2); font-size: 12px; }
   .alpha-value {
     min-width: 46px;
     text-align: right;
@@ -237,6 +247,9 @@
   .chip-quot { --chip: var(--quot); }
   .chip-exp { --chip: var(--exp); }
   .chip-log { --chip: var(--log); }
+  .chip-real-pow { --chip: var(--real-pow); }
+  .chip-recip { --chip: var(--recip); }
+  .chip-dot-cross { --chip: var(--dot-cross); }
   .chip-name {
     font-size: 11px;
     letter-spacing: 0.02em;
@@ -343,4 +356,63 @@
     border-radius: 1px;
     background: #bdd1f7;
     transform: translate(-50%, -50%);
+  }
+
+  .hover-tooltip {
+    position: fixed;
+    z-index: 1000;
+    max-width: 290px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: #111a2b;
+    border: 1px solid #2c3c58;
+    color: #dce6f6;
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    transform: translate(-50%, -100%);
+  }
+  .hover-tooltip.below { transform: translate(-50%, 0); }
+
+  .chip-toggle {
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
+  }
+  .chip-toggle:hover { background: #121b2c; }
+  .chip-toggle:focus-visible { outline: 2px solid #7fa9ff; outline-offset: 2px; }
+  .chip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+  .chip-state {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1.5px solid #5c6b84;
+    background: transparent;
+    flex: none;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .chip-toggle[aria-pressed="true"] .chip-state {
+    background: var(--chip, #7fa9ff);
+    border-color: var(--chip, #7fa9ff);
+    box-shadow: 0 0 8px rgba(127, 169, 255, 0.35);
+  }
+  .chip-toggle[aria-pressed="false"] {
+    opacity: 0.5;
+    border-left-color: #3a465c;
+  }
+  .chip-toggle[aria-pressed="false"] .chip-state { border-color: #46546c; }
+  .chip-toggle[aria-pressed="mixed"] { opacity: 0.82; }
+  .chip-toggle[aria-pressed="mixed"] .chip-state {
+    border-color: var(--chip, #7fa9ff);
+    background: linear-gradient(90deg, var(--chip, #7fa9ff) 50%, transparent 50%);
   }

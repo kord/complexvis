@@ -1,0 +1,24 @@
+import { cpow, samplePowerCurve } from '../complex';
+import type { LineSeriesEntry } from './types';
+
+const powerBALine: LineSeriesEntry = {
+  kind: 'line',
+  key: 'linePowBA',
+  label: 'Power line B(α)^A(α)',
+  description: 'Power line B(α)^A(α) = exp(A(α)·Log B(α)) using the principal logarithm.',
+  color: '#a3e635',
+  swatch: 'pow-ba',
+  requiresB: true,
+  cache: 'static',
+  chipName: 'B(α)^A(α)',
+  chipClass: 'chip-pow-ba',
+  regionKey: 'regPowBA',
+  sample: (ctx) => {
+    const { A, B } = ctx;
+    if (!A || !B) return [];
+    return samplePowerCurve('ba', 300, A, B);
+  },
+  evaluate: (a, b) => (b ? cpow(b, a) : null),
+};
+
+export default powerBALine;

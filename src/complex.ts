@@ -15,6 +15,8 @@ export const add = (p: Complex, q: Complex): Complex => ({ re: p.re + q.re, im: 
 
 export const sub = (p: Complex, q: Complex): Complex => ({ re: p.re - q.re, im: p.im - q.im });
 
+export const conj = (p: Complex): Complex => ({ re: p.re, im: -p.im });
+
 export const mul = (p: Complex, q: Complex): Complex => ({
   re: p.re * q.re - p.im * q.im,
   im: p.re * q.im + p.im * q.re,
@@ -203,6 +205,37 @@ export function sampleLogCurve(A: Segment, B: Segment, tolerance: number): Compl
     (t) => productAt(A, B, t),
     (z) => clog(z),
     crossesBranchCut,
+    tolerance,
+  );
+}
+
+export function sampleRealPowerCurve(A: Segment, exponent: number, tolerance: number): Complex[][] {
+  const isInteger = Math.abs(exponent - Math.round(exponent)) < 1e-9;
+  const hasJump =
+    isInteger && exponent > 0 ? () => false : isInteger ? crossesOriginSegment : crossesBranchCut;
+  return sampleAdaptiveCurve(
+    (t) => lerp(A.p0, A.p1, t),
+    (base) => cpow(base, { re: exponent, im: 0 }),
+    hasJump,
+    tolerance,
+  );
+}
+
+export function sampleReciprocalCurve(A: Segment, tolerance: number): Complex[][] {
+  const one: Complex = { re: 1, im: 0 };
+  return sampleAdaptiveCurve(
+    (t) => lerp(A.p0, A.p1, t),
+    (base) => div(one, base),
+    crossesOriginSegment,
+    tolerance,
+  );
+}
+
+export function sampleDotCrossCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => lerp(A.p0, A.p1, t),
+    (a, t) => mul(a, conj(lerp(B.p0, B.p1, t))),
+    () => false,
     tolerance,
   );
 }

@@ -1,82 +1,152 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { add, cexp, clog, cpow, div, fmtComplex, lerp, mul, sub } from './complex';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fmtComplex, lerp } from './complex';
 import type { Complex, Segment } from './complex';
 import { DEFAULT_VISIBLE, PlaneEngine } from './plane';
-import type { DrawMode, LayerKey, VisibleMap } from './plane';
+import type { DrawMode, LayerKey, View, VisibleMap } from './plane';
+import { EXTRA_LINES, LINE_SERIES, SERIES_GROUPS } from './series';
+
+const STORAGE_KEY = 'complexvis:state:v1';
+
+interface PersistedState {
+  A: Segment | null;
+  B: Segment | null;
+  visible: VisibleMap;
+  alpha: number;
+  powerC: number;
+  drawMode: DrawMode;
+  view: View | null;
+}
+
+function parseComplex(value: unknown): Complex | null {
+  if (!value || typeof value !== 'object') return null;
+  const obj = value as { re?: unknown; im?: unknown };
+  if (
+    typeof obj.re !== 'number' ||
+    typeof obj.im !== 'number' ||
+    !Number.isFinite(obj.re) ||
+    !Number.isFinite(obj.im)
+  ) {
+    return null;
+  }
+  return { re: obj.re, im: obj.im };
+}
+
+function parseSegment(value: unknown): Segment | null {
+  if (!value || typeof value !== 'object') return null;
+  const obj = value as { p0?: unknown; p1?: unknown };
+  const p0 = parseComplex(obj.p0);
+  const p1 = parseComplex(obj.p1);
+  return p0 && p1 ? { p0, p1 } : null;
+}
+
+function defaultPersistedState(): PersistedState {
+  return {
+    A: null,
+    B: null,
+    visible: { ...DEFAULT_VISIBLE },
+    alpha: 0.35,
+    powerC: 0.5,
+    drawMode: 'A',
+    view: null,
+  };
+}
+
+function loadPersistedState(): PersistedState {
+  const fallback = defaultPersistedState();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const data: unknown = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return fallback;
+    const obj = data as Record<string, unknown>;
+    const visible: VisibleMap = { ...DEFAULT_VISIBLE };
+    if (obj.visible && typeof obj.visible === 'object') {
+      const stored = obj.visible as Record<string, unknown>;
+      for (const key of Object.keys(visible) as LayerKey[]) {
+        if (typeof stored[key] === 'boolean') visible[key] = stored[key];
+      }
+    }
+    let alpha = fallback.alpha;
+    if (typeof obj.alpha === 'number' && Number.isFinite(obj.alpha)) {
+      alpha = Math.min(1, Math.max(0, obj.alpha));
+    }
+    let powerC = fallback.powerC;
+    if (typeof obj.powerC === 'number' && Number.isFinite(obj.powerC)) {
+      powerC = Math.min(3, Math.max(-3, obj.powerC));
+    }
+    let drawMode: DrawMode = 'A';
+    if (obj.drawMode === null || obj.drawMode === 'A' || obj.drawMode === 'B') {
+      drawMode = obj.drawMode;
+    }
+    let view: View | null = null;
+    if (obj.view && typeof obj.view === 'object') {
+      const v = obj.view as { cx?: unknown; cy?: unknown; scale?: unknown };
+      if (
+        typeof v.cx === 'number' &&
+        Number.isFinite(v.cx) &&
+        typeof v.cy === 'number' &&
+        Number.isFinite(v.cy) &&
+        typeof v.scale === 'number' &&
+        Number.isFinite(v.scale) &&
+        v.scale > 0
+      ) {
+        view = { cx: v.cx, cy: v.cy, scale: Math.max(0.03, Math.min(4000, v.scale)) };
+      }
+    }
+    return {
+      A: parseSegment(obj.A),
+      B: parseSegment(obj.B),
+      visible,
+      alpha,
+      powerC,
+      drawMode,
+      view,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+const INITIAL_STATE = loadPersistedState();
 
 interface LayerDef {
   key: LayerKey;
   label: string;
   swatch: string;
+  description: string;
 }
 
 const SEGMENT_LAYERS: LayerDef[] = [
-  { key: 'lineA', label: 'Segment A(α)', swatch: 'a' },
-  { key: 'lineB', label: 'Segment B(α)', swatch: 'b' },
+  {
+    key: 'lineA',
+    label: 'Segment A(α)',
+    swatch: 'a',
+    description: 'Line segment A(α) from A(0) to A(1). Drag its endpoints or the whole segment to adjust it.',
+  },
+  {
+    key: 'lineB',
+    label: 'Segment B(α)',
+    swatch: 'b',
+    description: 'Line segment B(α) from B(0) to B(1). Drag its endpoints or the whole segment to adjust it.',
+  },
 ];
 
-interface LayerPair {
-  label: string;
-  line: LayerDef;
-  region: LayerDef;
+interface ChipDef {
+  key: string;
+  name: string;
+  className: string;
+  layers: LayerKey[];
 }
 
-const LAYER_PAIRS: LayerPair[] = [
-  {
-    label: 'Sum',
-    line: { key: 'lineSum', label: 'Sum line A(α) + B(α)', swatch: 'sum' },
-    region: { key: 'regSum', label: 'Sum region A(α) + B(β)', swatch: 'block sum' },
-  },
-  {
-    label: 'Product',
-    line: { key: 'lineProd', label: 'Product line A(α) · B(α)', swatch: 'prod' },
-    region: { key: 'regProd', label: 'Product region A(α) · B(β)', swatch: 'block prod' },
-  },
-  {
-    label: 'Difference',
-    line: { key: 'lineDiff', label: 'Difference line A(α) − B(α)', swatch: 'diff' },
-    region: { key: 'regDiff', label: 'Difference region A(α) − B(β)', swatch: 'block diff' },
-  },
-  {
-    label: 'Quotient',
-    line: { key: 'lineQuot', label: 'Quotient line A(α) / B(α)', swatch: 'quot' },
-    region: { key: 'regQuot', label: 'Quotient region A(α) / B(β)', swatch: 'block quot' },
-  },
-  {
-    label: 'Power A^B',
-    line: { key: 'linePowAB', label: 'Power line A(α)^B(α)', swatch: 'pow-ab' },
-    region: { key: 'regPowAB', label: 'Power region A(α)^B(β)', swatch: 'block pow-ab' },
-  },
-  {
-    label: 'Power B^A',
-    line: { key: 'linePowBA', label: 'Power line B(α)^A(α)', swatch: 'pow-ba' },
-    region: { key: 'regPowBA', label: 'Power region B(β)^A(α)', swatch: 'block pow-ba' },
-  },
-  {
-    label: 'Exp',
-    line: { key: 'lineExp', label: 'Exponential line exp(A(α) + B(α))', swatch: 'exp' },
-    region: { key: 'regExp', label: 'Exponential region exp(A(α) + B(β))', swatch: 'block exp' },
-  },
-  {
-    label: 'Log',
-    line: { key: 'lineLog', label: 'Log line Log(A(α) · B(α))', swatch: 'log' },
-    region: { key: 'regLog', label: 'Log region Log(A(α) · B(β))', swatch: 'block log' },
-  },
-];
-
-type ReadoutKey = 'a' | 'b' | 'sum' | 'prod' | 'diff' | 'quot' | 'powAB' | 'powBA' | 'exp' | 'log';
-
-const CHIPS: { key: ReadoutKey; name: string; className: string }[] = [
-  { key: 'a', name: 'A(α)', className: 'chip-a' },
-  { key: 'b', name: 'B(α)', className: 'chip-b' },
-  { key: 'sum', name: 'A(α) + B(α)', className: 'chip-sum' },
-  { key: 'prod', name: 'A(α) · B(α)', className: 'chip-prod' },
-  { key: 'diff', name: 'A(α) − B(α)', className: 'chip-diff' },
-  { key: 'quot', name: 'A(α) / B(α)', className: 'chip-quot' },
-  { key: 'powAB', name: 'A(α)^B(α)', className: 'chip-pow-ab' },
-  { key: 'powBA', name: 'B(α)^A(α)', className: 'chip-pow-ba' },
-  { key: 'exp', name: 'exp(A(α) + B(α))', className: 'chip-exp' },
-  { key: 'log', name: 'Log(A(α) · B(α))', className: 'chip-log' },
+const CHIPS: ChipDef[] = [
+  { key: 'lineA', name: 'A(α)', className: 'chip-a', layers: ['lineA'] },
+  { key: 'lineB', name: 'B(α)', className: 'chip-b', layers: ['lineB'] },
+  ...LINE_SERIES.map((series) => ({
+    key: series.key,
+    name: series.chipName,
+    className: series.chipClass,
+    layers: series.regionKey ? [series.key, series.regionKey] : [series.key],
+  })),
 ];
 
 interface Segments {
@@ -97,33 +167,50 @@ function getHint(A: Segment | null, B: Segment | null, drawMode: DrawMode): stri
   return 'Drag endpoints or whole segments to adjust. Use Draw A / Draw B to redraw.';
 }
 
-function computeReadouts(A: Segment, B: Segment, alpha: number): Record<ReadoutKey, Complex | null> {
-  const a = lerp(A.p0, A.p1, alpha);
-  const b = lerp(B.p0, B.p1, alpha);
-  return {
-    a,
-    b,
-    sum: add(a, b),
-    prod: mul(a, b),
-    diff: sub(a, b),
-    quot: div(a, b),
-    powAB: cpow(a, b),
-    powBA: cpow(b, a),
-    exp: cexp(add(a, b)),
-    log: clog(mul(a, b)),
-  };
-}
-
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<PlaneEngine | null>(null);
-  const [visible, setVisible] = useState<VisibleMap>({ ...DEFAULT_VISIBLE });
-  const [drawMode, setDrawMode] = useState<DrawMode>('A');
-  const [alpha, setAlpha] = useState(0.35);
+  const [visible, setVisible] = useState<VisibleMap>(() => ({ ...INITIAL_STATE.visible }));
+  const [drawMode, setDrawMode] = useState<DrawMode>(INITIAL_STATE.drawMode);
+  const [alpha, setAlpha] = useState(INITIAL_STATE.alpha);
+  const [powerC, setPowerC] = useState(INITIAL_STATE.powerC);
   const [playing, setPlaying] = useState(false);
-  const [segments, setSegments] = useState<Segments>({ A: null, B: null });
+  const [segments, setSegments] = useState<Segments>({ A: INITIAL_STATE.A, B: INITIAL_STATE.B });
+  const [tooltip, setTooltip] = useState<{ text: string; left: number; top: number; below: boolean } | null>(null);
   const alphaRef = useRef(alpha);
   const dirRef = useRef(1);
+  const visibleRef = useRef(visible);
+  const powerCRef = useRef(powerC);
+  const drawModeRef = useRef(drawMode);
+  const segmentsRef = useRef(segments);
+  const initialViewRef = useRef<View | null>(INITIAL_STATE.view);
+  const persistTimerRef = useRef<number | null>(null);
+
+  const persistNow = useCallback(() => {
+    const engine = engineRef.current;
+    const state: PersistedState = {
+      A: segmentsRef.current.A,
+      B: segmentsRef.current.B,
+      visible: visibleRef.current,
+      alpha: alphaRef.current,
+      powerC: powerCRef.current,
+      drawMode: drawModeRef.current,
+      view: engine ? engine.getView() : initialViewRef.current,
+    };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  const schedulePersist = useCallback(() => {
+    if (persistTimerRef.current !== null) window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      persistNow();
+    }, 150);
+  }, [persistNow]);
 
   const { A, B } = segments;
   const ready = !!(A && B);
@@ -138,17 +225,54 @@ export default function App() {
       },
       onDrawModeChange: (mode) => setDrawMode(mode),
       onPause: () => setPlaying(false),
+      onViewChange: schedulePersist,
     });
     engineRef.current = engine;
-    engine.setVisible(visible);
-    engine.setDrawMode(drawMode);
-    engine.setAlpha(alpha);
+    engine.setVisible(visibleRef.current);
+    engine.setDrawMode(drawModeRef.current);
+    engine.setAlpha(alphaRef.current);
+    engine.setPowerC(powerCRef.current);
+    engine.setSegments(segmentsRef.current.A, segmentsRef.current.B);
+    if (initialViewRef.current) engine.setView(initialViewRef.current);
     return () => {
       engine.destroy();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+    segmentsRef.current = segments;
+    drawModeRef.current = drawMode;
+    powerCRef.current = powerC;
+    alphaRef.current = alpha;
+  }, [segments, visible, alpha, powerC, drawMode]);
+
+  useEffect(() => {
+    schedulePersist();
+  }, [segments, visible, alpha, powerC, drawMode, schedulePersist]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      persistNow();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [persistNow]);
 
   useEffect(() => {
     engineRef.current?.setVisible(visible);
@@ -161,6 +285,44 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setAlpha(alpha);
   }, [alpha]);
+
+  useEffect(() => {
+    engineRef.current?.setPowerC(powerC);
+  }, [powerC]);
+
+  useEffect(() => {
+    const onShow = (e: Event) => {
+      const raw = e.target;
+      if (!(raw instanceof Element)) return;
+      const target = raw.closest<HTMLElement>('[data-tooltip]');
+      const text = target?.dataset.tooltip;
+      if (!target || !text) return;
+      const rect = target.getBoundingClientRect();
+      const half = 148;
+      const left = Math.max(half + 8, Math.min(rect.left + rect.width / 2, window.innerWidth - half - 8));
+      const below = rect.top < 120;
+      setTooltip({ text, left, top: below ? rect.bottom + 8 : rect.top - 8, below });
+    };
+    const onHide = (e: Event) => {
+      const raw = e.target;
+      if (!(raw instanceof Element)) return;
+      const from = raw.closest<HTMLElement>('[data-tooltip]');
+      if (!from) return;
+      const rel = (e as { relatedTarget?: EventTarget | null }).relatedTarget;
+      if (rel instanceof Element && rel.closest('[data-tooltip]') === from) return;
+      setTooltip(null);
+    };
+    document.addEventListener('mouseover', onShow);
+    document.addEventListener('mouseout', onHide);
+    document.addEventListener('focusin', onShow);
+    document.addEventListener('focusout', onHide);
+    return () => {
+      document.removeEventListener('mouseover', onShow);
+      document.removeEventListener('mouseout', onHide);
+      document.removeEventListener('focusin', onShow);
+      document.removeEventListener('focusout', onHide);
+    };
+  }, []);
 
   useEffect(() => {
     if (!playing || !A || !B) return;
@@ -185,7 +347,19 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [playing, A, B]);
 
-  const readouts = useMemo(() => (A && B ? computeReadouts(A, B, alpha) : null), [A, B, alpha]);
+  const readoutValues = useMemo(() => {
+    const out: Record<string, Complex | null> = {};
+    const a = A ? lerp(A.p0, A.p1, alpha) : null;
+    const b = B ? lerp(B.p0, B.p1, alpha) : null;
+    if (a) {
+      out.lineA = a;
+      for (const series of LINE_SERIES) {
+        out[series.key] = series.evaluate(a, b, powerC);
+      }
+    }
+    if (b) out.lineB = b;
+    return out;
+  }, [A, B, alpha, powerC]);
   const hint = getHint(A, B, drawMode);
 
   const toggleLayer = (key: LayerKey) => {
@@ -196,6 +370,19 @@ export default function App() {
     setVisible((prev) => {
       const show = !(prev[lineKey] && prev[regionKey]);
       return { ...prev, [lineKey]: show, [regionKey]: show };
+    });
+  };
+
+  const toggleChip = (layers: LayerKey[]) => {
+    if (layers.length === 1) {
+      toggleLayer(layers[0]);
+      return;
+    }
+    setVisible((prev) => {
+      const show = !layers.every((key) => prev[key]);
+      const next = { ...prev };
+      for (const key of layers) next[key] = show;
+      return next;
     });
   };
 
@@ -233,10 +420,11 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <h1>Sum, Product, Quotient, Powers, Exp &amp; Log of Two Complex Segments</h1>
+        <h1>Complex Geometry Visualizer</h1>
         <p className="sub">
           Pair corresponding points A(α) and B(α) as α runs from 0 to 1. Shaded regions show each combination when α
-          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), and Log(A·B).
+          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), and Log(A·B). Extra curves
+          include the real power family A^c, reciprocal 1/A, and A·conj(B).
         </p>
         <p id="hint" className="hint" role="status" aria-live="polite">
           {hint}
@@ -252,6 +440,24 @@ export default function App() {
               type="button"
               className="layer-toggle"
               data-layer={item.key}
+              data-tooltip={item.description}
+              aria-pressed={visible[item.key]}
+              onClick={() => toggleLayer(item.key)}
+            >
+              <i className={`swatch ${item.swatch}`}></i>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="layer-group legend-title-row">
+          <span className="group-label">Extras</span>
+          {EXTRA_LINES.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className="layer-toggle"
+              data-layer={item.key}
+              data-tooltip={item.description}
               aria-pressed={visible[item.key]}
               onClick={() => toggleLayer(item.key)}
             >
@@ -261,7 +467,7 @@ export default function App() {
           ))}
         </div>
         <div className="legend-grid">
-          {LAYER_PAIRS.map((pair) => {
+          {SERIES_GROUPS.map((pair) => {
             const lineOn = visible[pair.line.key];
             const regionOn = visible[pair.region.key];
             const checked = lineOn && regionOn ? true : !lineOn && !regionOn ? false : 'mixed';
@@ -272,7 +478,7 @@ export default function App() {
                   className="group-toggle"
                   role="checkbox"
                   aria-checked={checked}
-                  title={`Show or hide the ${pair.label} line and region together`}
+                  data-tooltip={`${pair.description} Click to show or hide both Line and Region together.`}
                   onClick={() => togglePair(pair.line.key, pair.region.key)}
                 >
                   <span className="check-box" aria-hidden="true"></span>
@@ -284,13 +490,13 @@ export default function App() {
                     type="button"
                     className="layer-toggle"
                     data-layer={item.key}
+                    data-tooltip={item.description}
                     aria-pressed={visible[item.key]}
                     aria-label={item.label}
-                    title={item.label}
                     onClick={() => toggleLayer(item.key)}
                   >
                     <i className={`swatch ${item.swatch}`}></i>
-                    {item.key.startsWith('line') ? 'Line' : 'Region'}
+                    {item.kind === 'line' ? 'Line' : 'Region'}
                   </button>
                 ))}
               </div>
@@ -368,17 +574,57 @@ export default function App() {
           </button>
         </div>
 
+        <div className="row power-c-row">
+          <label
+            className="alpha-label"
+            htmlFor="powerC"
+            data-tooltip="Exponent c for the integer/fractional power family A(α)^c. Change it with this slider below the plot."
+          >
+            c
+          </label>
+          <input
+            id="powerC"
+            type="range"
+            min="-3"
+            max="3"
+            step="0.25"
+            value={powerC}
+            onChange={(e) => setPowerC(parseFloat(e.target.value))}
+          />
+          <output className="mono alpha-value" htmlFor="powerC">
+            {powerC.toFixed(2)}
+          </output>
+          <span className="param-note">power family exponent for A(α)^c</span>
+        </div>
+
         <div className="readouts">
           {CHIPS.map((chip) => {
-            const val = readouts ? readouts[chip.key] : null;
+            const val = readoutValues[chip.key] ?? null;
             const text = val ? fmtComplex(val) : '—';
+            const allShown = chip.layers.every((key) => visible[key]);
+            const anyShown = chip.layers.some((key) => visible[key]);
+            const pressed = allShown ? true : !anyShown ? false : 'mixed';
+            const target = chip.layers.length > 1 ? 'line and region' : 'curve';
+            const stateText = allShown
+              ? `${target} shown on the plot`
+              : anyShown
+                ? `${target} partially shown`
+                : `${target} hidden from the plot`;
             return (
-              <div className={`chip ${chip.className}`} key={chip.key}>
-                <span className="chip-name">{chip.name}</span>
-                <span className="chip-val mono" title={text}>
-                  {text}
+              <button
+                type="button"
+                className={`chip chip-toggle ${chip.className}`}
+                key={chip.key}
+                aria-pressed={pressed}
+                data-tooltip={`${chip.name}: ${stateText}. Click to show or hide ${target === 'curve' ? 'the curve' : 'both'}.`}
+                onClick={() => toggleChip(chip.layers)}
+              >
+                <span className="chip-head">
+                  <span className="chip-name">{chip.name}</span>
+                  <span className="chip-state" aria-hidden="true"></span>
                 </span>
-              </div>
+                <span className="chip-val mono">{text}</span>
+              </button>
             );
           })}
         </div>
@@ -386,9 +632,18 @@ export default function App() {
 
       <footer className="foot">
         White-ringed dots mark the current α. Check a group to toggle its line and region together, or click Line /
-        Region to toggle each · Drag endpoints or whole segments to adjust · Scroll to zoom · Right-drag to pan ·{' '}
-        <kbd>Esc</kbd> cancels a draw tool.
+        Region to toggle each · Hover a series to see its description · Drag endpoints or whole segments to adjust ·
+        Scroll to zoom · Right-drag to pan · <kbd>Esc</kbd> cancels a draw tool.
       </footer>
+      {tooltip ? (
+        <div
+          className={`hover-tooltip${tooltip.below ? ' below' : ''}`}
+          role="tooltip"
+          style={{ left: tooltip.left, top: tooltip.top }}
+        >
+          {tooltip.text}
+        </div>
+      ) : null}
     </div>
   );
 }
