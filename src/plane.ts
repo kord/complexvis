@@ -975,10 +975,20 @@ export class PlaneEngine {
 
     ctx.save();
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const width = activeSeg ? 4.2 : 3.4;
+    // Draw an opaque casing beneath the segment so it reads clearly even when
+    // many series curves overlap it.
+    ctx.strokeStyle = this.palette.bg;
+    ctx.lineWidth = width + 5;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
     ctx.strokeStyle = color;
-    ctx.lineWidth = activeSeg ? 4 : 3;
+    ctx.lineWidth = width;
     ctx.shadowColor = color;
-    ctx.shadowBlur = activeSeg ? 16 : 8;
+    ctx.shadowBlur = activeSeg ? 16 : 9;
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
     ctx.lineTo(p1.x, p1.y);
@@ -1002,7 +1012,7 @@ export class PlaneEngine {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4.5;
       ctx.strokeStyle = this.palette.bg;
       ctx.strokeText(name, lx, ly);
       ctx.fillStyle = color;
@@ -1017,6 +1027,10 @@ export class PlaneEngine {
       const active = hovered || dragged;
       const r = active ? 8 : 6;
       ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 2.5, 0, TAU);
+      ctx.fillStyle = this.palette.bg;
+      ctx.fill();
       if (active) {
         ctx.shadowColor = color;
         ctx.shadowBlur = 14;
