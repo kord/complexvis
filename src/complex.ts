@@ -49,6 +49,8 @@ export const lerp = (p: Complex, q: Complex, t: number): Complex => ({
   im: p.im + (q.im - p.im) * t,
 });
 
+export const crossRatio = (a: Complex, b: Complex): Complex | null => div(sub(a, b), add(a, b));
+
 export const sumAt = (A: Segment, B: Segment, t: number): Complex =>
   add(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t));
 
@@ -209,18 +211,6 @@ export function sampleLogCurve(A: Segment, B: Segment, tolerance: number): Compl
   );
 }
 
-export function sampleRealPowerCurve(A: Segment, exponent: number, tolerance: number): Complex[][] {
-  const isInteger = Math.abs(exponent - Math.round(exponent)) < 1e-9;
-  const hasJump =
-    isInteger && exponent > 0 ? () => false : isInteger ? crossesOriginSegment : crossesBranchCut;
-  return sampleAdaptiveCurve(
-    (t) => lerp(A.p0, A.p1, t),
-    (base) => cpow(base, { re: exponent, im: 0 }),
-    hasJump,
-    tolerance,
-  );
-}
-
 export function sampleReciprocalCurve(A: Segment, tolerance: number): Complex[][] {
   const one: Complex = { re: 1, im: 0 };
   return sampleAdaptiveCurve(
@@ -235,6 +225,33 @@ export function sampleDotCrossCurve(A: Segment, B: Segment, tolerance: number): 
   return sampleAdaptiveCurve(
     (t) => lerp(A.p0, A.p1, t),
     (a, t) => mul(a, conj(lerp(B.p0, B.p1, t))),
+    () => false,
+    tolerance,
+  );
+}
+
+export function sampleCrossRatioCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => add(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t)),
+    (den, t) => div(sub(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t)), den),
+    crossesOriginSegment,
+    tolerance,
+  );
+}
+
+export function sampleLogSumCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => add(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t)),
+    (sum) => clog(sum),
+    crossesBranchCut,
+    tolerance,
+  );
+}
+
+export function sampleExpProductCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => mul(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t)),
+    (product) => cexp(product),
     () => false,
     tolerance,
   );

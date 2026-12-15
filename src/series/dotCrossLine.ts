@@ -13,6 +13,7 @@ const dotCrossLine: LineSeriesEntry = {
   cache: 'adaptive',
   chipName: 'A(α)·conj(B(α))',
   chipClass: 'chip-dot-cross',
+  regionKey: 'regDotCross',
   sample: (ctx) => {
     const { A, B } = ctx;
     if (!A || !B) return [];

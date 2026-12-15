@@ -17,9 +17,11 @@
     --quot: #e879f9;
     --exp: #7dd3fc;
     --log: #fde047;
-    --real-pow: #8b5cf6;
     --recip: #06b6d4;
     --dot-cross: #f43f5e;
+    --ratio: #4ade80;
+    --log-sum: #f97316;
+    --exp-prod: #818cf8;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -158,9 +160,11 @@
   .swatch.quot { background: var(--quot); }
   .swatch.exp { background: var(--exp); }
   .swatch.log { background: var(--log); }
-  .swatch.real-pow { background: var(--real-pow); }
   .swatch.recip { background: var(--recip); }
   .swatch.dot-cross { background: var(--dot-cross); }
+  .swatch.ratio { background: var(--ratio); }
+  .swatch.log-sum { background: var(--log-sum); }
+  .swatch.exp-prod { background: var(--exp-prod); }
   .stage {
     position: relative;
     height: clamp(380px, 64vh, 680px);
@@ -225,18 +229,14 @@
   .btn-ghost:hover:not(:disabled) { background: #1a2233; }
   .btn-ghost.active { background: rgba(176, 140, 255, 0.15); border-color: rgba(176, 140, 255, 0.85); color: #e2d6ff; }
   .alpha-label { font-size: 16px; font-weight: 600; color: #d6dded; padding: 0 2px 0 0; }
-  #alpha,
-  #powerC {
+  #alpha {
     flex: 1 1 180px;
     min-width: 130px;
     height: 22px;
     accent-color: var(--sum);
     cursor: pointer;
   }
-  #powerC { accent-color: var(--real-pow); }
-  #alpha:disabled,
-  #powerC:disabled { cursor: not-allowed; opacity: 0.45; }
-  .param-note { color: var(--muted-2); font-size: 12px; }
+  #alpha:disabled { cursor: not-allowed; opacity: 0.45; }
   .alpha-value {
     min-width: 46px;
     text-align: right;
@@ -270,9 +270,11 @@
   .chip-quot { --chip: var(--quot); }
   .chip-exp { --chip: var(--exp); }
   .chip-log { --chip: var(--log); }
-  .chip-real-pow { --chip: var(--real-pow); }
   .chip-recip { --chip: var(--recip); }
   .chip-dot-cross { --chip: var(--dot-cross); }
+  .chip-ratio { --chip: var(--ratio); }
+  .chip-log-sum { --chip: var(--log-sum); }
+  .chip-exp-prod { --chip: var(--exp-prod); }
   .chip-name {
     font-size: 11px;
     letter-spacing: 0.02em;
@@ -460,9 +462,11 @@
     --quot: #c026d3;
     --exp: #0284c7;
     --log: #a16207;
-    --real-pow: #4f46e5;
     --recip: #0891b2;
     --dot-cross: #be123c;
+    --ratio: #15803d;
+    --log-sum: #c2410c;
+    --exp-prod: #4338ca;
   }
   :root[data-theme="light"] body {
     background:

@@ -11,9 +11,11 @@ export type LayerKey =
   | 'linePowBA'
   | 'lineExp'
   | 'lineLog'
-  | 'lineRealPow'
   | 'lineRecip'
   | 'lineDotCross'
+  | 'lineRatio'
+  | 'lineLogSum'
+  | 'lineExpProd'
   | 'regSum'
   | 'regProd'
   | 'regDiff'
@@ -21,7 +23,11 @@ export type LayerKey =
   | 'regPowAB'
   | 'regPowBA'
   | 'regExp'
-  | 'regLog';
+  | 'regLog'
+  | 'regDotCross'
+  | 'regRatio'
+  | 'regLogSum'
+  | 'regExpProd';
 
 export type VisibleMap = Record<LayerKey, boolean>;
 
@@ -36,9 +42,11 @@ export const DEFAULT_VISIBLE: VisibleMap = {
   linePowBA: false,
   lineExp: false,
   lineLog: false,
-  lineRealPow: false,
   lineRecip: false,
   lineDotCross: false,
+  lineRatio: false,
+  lineLogSum: false,
+  lineExpProd: false,
   regSum: true,
   regProd: true,
   regDiff: false,
@@ -47,6 +55,10 @@ export const DEFAULT_VISIBLE: VisibleMap = {
   regPowBA: false,
   regExp: false,
   regLog: false,
+  regDotCross: false,
+  regRatio: false,
+  regLogSum: false,
+  regExpProd: false,
 };
 
 export const REGION_ALPHA = 0.16;
@@ -62,7 +74,6 @@ export const REGION_MAGNITUDE_LIMIT = 1e6;
 export interface LineSampleContext {
   A: Segment | null;
   B: Segment | null;
-  powerC: number;
   tolerance: number;
 }
 
@@ -105,7 +116,7 @@ export interface LineSeriesEntry extends SeriesBase {
   chipClass: string;
   regionKey?: LayerKey;
   sample: (ctx: LineSampleContext) => Complex[][];
-  evaluate: (a: Complex, b: Complex | null, powerC: number) => Complex | null;
+  evaluate: (a: Complex, b: Complex | null) => Complex | null;
   fitPoints?: (ctx: LineSampleContext) => Complex[];
 }
 

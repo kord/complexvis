@@ -13,7 +13,6 @@ interface PersistedState {
   B: Segment | null;
   visible: VisibleMap;
   alpha: number;
-  powerC: number;
   drawMode: DrawMode;
   view: View | null;
   theme: Theme;
@@ -47,7 +46,6 @@ function defaultPersistedState(): PersistedState {
     B: null,
     visible: { ...DEFAULT_VISIBLE },
     alpha: 0.35,
-    powerC: 0.5,
     drawMode: 'A',
     view: null,
     theme: 'dark',
@@ -72,10 +70,6 @@ function loadPersistedState(): PersistedState {
     let alpha = fallback.alpha;
     if (typeof obj.alpha === 'number' && Number.isFinite(obj.alpha)) {
       alpha = Math.min(1, Math.max(0, obj.alpha));
-    }
-    let powerC = fallback.powerC;
-    if (typeof obj.powerC === 'number' && Number.isFinite(obj.powerC)) {
-      powerC = Math.min(3, Math.max(-3, obj.powerC));
     }
     let drawMode: DrawMode = 'A';
     if (obj.drawMode === null || obj.drawMode === 'A' || obj.drawMode === 'B') {
@@ -102,7 +96,6 @@ function loadPersistedState(): PersistedState {
       B: parseSegment(obj.B),
       visible,
       alpha,
-      powerC,
       drawMode,
       view,
       theme,
@@ -169,7 +162,7 @@ function getHint(A: Segment | null, B: Segment | null, drawMode: DrawMode): stri
   if (!A && !B) return 'Drag on the plane to draw segment A.';
   if (!A) return 'Drag on the plane to draw segment A, or drag segment B to adjust it.';
   if (!B) return 'Drag on the plane to draw segment B, or drag segment A to adjust it.';
-  return 'Drag endpoints or whole segments to adjust. Use Draw A / Draw B to redraw.';
+  return 'Drag endpoints or whole segments to adjust. Scroll to zoom, right drag to pan.';
 }
 
 export default function App() {
@@ -178,7 +171,6 @@ export default function App() {
   const [visible, setVisible] = useState<VisibleMap>(() => ({ ...INITIAL_STATE.visible }));
   const [drawMode, setDrawMode] = useState<DrawMode>(INITIAL_STATE.drawMode);
   const [alpha, setAlpha] = useState(INITIAL_STATE.alpha);
-  const [powerC, setPowerC] = useState(INITIAL_STATE.powerC);
   const [theme, setTheme] = useState<Theme>(INITIAL_STATE.theme);
   const [playing, setPlaying] = useState(false);
   const [segments, setSegments] = useState<Segments>({ A: INITIAL_STATE.A, B: INITIAL_STATE.B });
@@ -186,7 +178,6 @@ export default function App() {
   const alphaRef = useRef(alpha);
   const dirRef = useRef(1);
   const visibleRef = useRef(visible);
-  const powerCRef = useRef(powerC);
   const themeRef = useRef(theme);
   const drawModeRef = useRef(drawMode);
   const segmentsRef = useRef(segments);
@@ -200,7 +191,6 @@ export default function App() {
       B: segmentsRef.current.B,
       visible: visibleRef.current,
       alpha: alphaRef.current,
-      powerC: powerCRef.current,
       drawMode: drawModeRef.current,
       view: engine ? engine.getView() : initialViewRef.current,
       theme: themeRef.current,
@@ -239,7 +229,6 @@ export default function App() {
     engine.setVisible(visibleRef.current);
     engine.setDrawMode(drawModeRef.current);
     engine.setAlpha(alphaRef.current);
-    engine.setPowerC(powerCRef.current);
     engine.setTheme(themeRef.current);
     engine.setSegments(segmentsRef.current.A, segmentsRef.current.B);
     if (initialViewRef.current) engine.setView(initialViewRef.current);
@@ -254,14 +243,13 @@ export default function App() {
     visibleRef.current = visible;
     segmentsRef.current = segments;
     drawModeRef.current = drawMode;
-    powerCRef.current = powerC;
     alphaRef.current = alpha;
     themeRef.current = theme;
-  }, [segments, visible, alpha, powerC, drawMode, theme]);
+  }, [segments, visible, alpha, drawMode, theme]);
 
   useEffect(() => {
     schedulePersist();
-  }, [segments, visible, alpha, powerC, drawMode, theme, schedulePersist]);
+  }, [segments, visible, alpha, drawMode, theme, schedulePersist]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -300,10 +288,6 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setAlpha(alpha);
   }, [alpha]);
-
-  useEffect(() => {
-    engineRef.current?.setPowerC(powerC);
-  }, [powerC]);
 
   useEffect(() => {
     const onShow = (e: Event) => {
@@ -369,12 +353,12 @@ export default function App() {
     if (a) {
       out.lineA = a;
       for (const series of LINE_SERIES) {
-        out[series.key] = series.evaluate(a, b, powerC);
+        out[series.key] = series.evaluate(a, b);
       }
     }
     if (b) out.lineB = b;
     return out;
-  }, [A, B, alpha, powerC]);
+  }, [A, B, alpha]);
   const hint = getHint(A, B, drawMode);
 
   const toggleLayer = (key: LayerKey) => {
@@ -468,8 +452,8 @@ export default function App() {
         <h1>Complex Geometry Visualizer</h1>
         <p className="sub">
           Pair corresponding points A(α) and B(α) as α runs from 0 to 1. Shaded regions show each combination when α
-          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), and Log(A·B). Extra curves
-          include the real power family A^c, reciprocal 1/A, and A·conj(B).
+          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), Log(A·B), A·conj(B),
+          (A − B)/(A + B), Log(A + B), and exp(A·B). Extra curve: reciprocal 1 / A.
         </p>
         <p id="hint" className="hint" role="status" aria-live="polite">
           {hint}
@@ -617,29 +601,6 @@ export default function App() {
           >
             {playing ? 'Pause α' : 'Play α'}
           </button>
-        </div>
-
-        <div className="row power-c-row">
-          <label
-            className="alpha-label"
-            htmlFor="powerC"
-            data-tooltip="Exponent c for the integer/fractional power family A(α)^c. Change it with this slider below the plot."
-          >
-            c
-          </label>
-          <input
-            id="powerC"
-            type="range"
-            min="-3"
-            max="3"
-            step="0.25"
-            value={powerC}
-            onChange={(e) => setPowerC(parseFloat(e.target.value))}
-          />
-          <output className="mono alpha-value" htmlFor="powerC">
-            {powerC.toFixed(2)}
-          </output>
-          <span className="param-note">power family exponent for A(α)^c</span>
         </div>
 
         <div className="readouts">

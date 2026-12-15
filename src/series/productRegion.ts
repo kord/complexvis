@@ -1,6 +1,6 @@
 import { lerp, mul } from '../complex';
 import type { Complex } from '../complex';
-import { isSimpleQuad } from './helpers';
+import { isSimpleQuad, productMapHasFold } from './helpers';
 import { PRODUCT_REGION_N, REGION_BATCH } from './types';
 import type { RegionSeriesEntry } from './types';
 
@@ -19,7 +19,7 @@ const productRegion: RegionSeriesEntry = {
     if (!A || !B) return;
     const corners = [mul(A.p0, B.p0), mul(A.p1, B.p0), mul(A.p1, B.p1), mul(A.p0, B.p1)];
     const screenCorners = corners.map((p) => ctx.toScreen(p));
-    if (isSimpleQuad(screenCorners)) {
+    if (isSimpleQuad(screenCorners) && !productMapHasFold(A, B)) {
       c.beginPath();
       if (ctx.addScreenPolygon(c, screenCorners)) c.fill();
       return;

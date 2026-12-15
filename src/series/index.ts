@@ -1,10 +1,15 @@
 import differenceLine from './differenceLine';
 import differenceRegion from './differenceRegion';
 import dotCrossLine from './dotCrossLine';
+import dotCrossRegion from './dotCrossRegion';
 import expLine from './expLine';
+import expProdLine from './expProdLine';
+import expProdRegion from './expProdRegion';
 import expRegion from './expRegion';
 import logLine from './logLine';
 import logRegion from './logRegion';
+import logSumLine from './logSumLine';
+import logSumRegion from './logSumRegion';
 import powerABLine from './powerABLine';
 import powerABRegion from './powerABRegion';
 import powerBALine from './powerBALine';
@@ -13,7 +18,8 @@ import productLine from './productLine';
 import productRegion from './productRegion';
 import quotientLine from './quotientLine';
 import quotientRegion from './quotientRegion';
-import realPowerLine from './realPowerLine';
+import ratioLine from './ratioLine';
+import ratioRegion from './ratioRegion';
 import reciprocalLine from './reciprocalLine';
 import sumLine from './sumLine';
 import sumRegion from './sumRegion';
@@ -70,9 +76,36 @@ export const SERIES_GROUPS: SeriesGroup[] = [
     line: logLine,
     region: logRegion,
   },
+  {
+    label: 'A·conj(B)',
+    description:
+      'A(α)·conj(B(α)): real part is the dot product A·B, imaginary part is the signed cross product; the region uses A(α)·conj(B(β)).',
+    line: dotCrossLine,
+    region: dotCrossRegion,
+  },
+  {
+    label: 'Ratio',
+    description:
+      'Normalized difference (A − B)/(A + B) and the independent-parameter region (A(α) − B(β))/(A(α) + B(β)); singular where A + B = 0.',
+    line: ratioLine,
+    region: ratioRegion,
+  },
+  {
+    label: 'Log sum',
+    description:
+      'Principal logarithm of the sum Log(A + B) and the region Log(A(α) + B(β)), split along the branch cut at Im = ±π.',
+    line: logSumLine,
+    region: logSumRegion,
+  },
+  {
+    label: 'Exp product',
+    description: 'Exponential of the product exp(A·B) and the independent-parameter region exp(A(α)·B(β)).',
+    line: expProdLine,
+    region: expProdRegion,
+  },
 ];
 
-export const EXTRA_LINES: LineSeriesEntry[] = [realPowerLine, reciprocalLine, dotCrossLine];
+export const EXTRA_LINES: LineSeriesEntry[] = [reciprocalLine];
 
 export const LINE_SERIES: LineSeriesEntry[] = [...SERIES_GROUPS.map((group) => group.line), ...EXTRA_LINES];
 

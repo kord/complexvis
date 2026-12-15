@@ -80,7 +80,6 @@ export class PlaneEngine {
   private adaptiveCurveKey = '';
   private adaptiveCurveBucket = 0;
   private adaptiveCurves: Partial<Record<LayerKey, Complex[][]>> = {};
-  private powerC = 0.5;
   private theme: Theme = 'dark';
 
   private A: Segment | null = null;
@@ -290,7 +289,7 @@ export class PlaneEngine {
   }
 
   private makeLineContext(tolerance = CURVE_TOLERANCE_PX / this.view.scale): LineSampleContext {
-    return { A: this.A, B: this.B, powerC: this.powerC, tolerance };
+    return { A: this.A, B: this.B, tolerance };
   }
 
   private makeRegionContext(): RegionContext {
@@ -324,13 +323,6 @@ export class PlaneEngine {
     if (!this.A) return false;
     if (series.requiresB && !this.B) return false;
     return true;
-  }
-
-  setPowerC(value: number) {
-    if (this.powerC === value) return;
-    this.powerC = value;
-    delete this.adaptiveCurves.lineRealPow;
-    this.draw();
   }
 
   private get palette() {
@@ -834,14 +826,7 @@ export class PlaneEngine {
       this.theme,
       aKey,
       bKey,
-      visible.regSum ? 1 : 0,
-      visible.regProd ? 1 : 0,
-      visible.regDiff ? 1 : 0,
-      visible.regQuot ? 1 : 0,
-      visible.regPowAB ? 1 : 0,
-      visible.regPowBA ? 1 : 0,
-      visible.regExp ? 1 : 0,
-      visible.regLog ? 1 : 0,
+      ...REGION_SERIES.map((series) => (visible[series.key] ? 1 : 0)),
     ].join('|');
   }
 
@@ -1066,7 +1051,7 @@ export class PlaneEngine {
   }
 
   private drawAlphaMarkers() {
-    const { A, B, alpha, visible, powerC } = this;
+    const { A, B, alpha, visible } = this;
     if (B) {
       const b = lerp(B.p0, B.p1, alpha);
       if (visible.lineB) this.drawMarkerAt(b, this.palette.b, 5);
@@ -1078,7 +1063,7 @@ export class PlaneEngine {
     for (const series of LINE_SERIES) {
       if (!visible[series.key]) continue;
       if (series.requiresB && !b) continue;
-      const value = series.evaluate(a, b, powerC);
+      const value = series.evaluate(a, b);
       if (value) this.drawMarkerAt(value, this.seriesColor(series), 6);
     }
   }

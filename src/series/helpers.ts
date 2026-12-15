@@ -19,6 +19,29 @@ export function isSimpleQuad(p: { x: number; y: number }[]): boolean {
   return !intersects(p[0], p[1], p[2], p[3]) && !intersects(p[1], p[2], p[3], p[0]);
 }
 
+export function productMapHasFold(A: Segment, bSeg: Segment): boolean {
+  const da = sub(A.p1, A.p0);
+  const db = sub(bSeg.p1, bSeg.p0);
+  const samples = 9;
+  let sign = 0;
+  for (let i = 0; i < samples; i++) {
+    const a = lerp(A.p0, A.p1, (i + 0.5) / samples);
+    for (let j = 0; j < samples; j++) {
+      const b = lerp(bSeg.p0, bSeg.p1, (j + 0.5) / samples);
+      const dAlpha = mul(da, b);
+      const dBeta = mul(a, db);
+      const mag = Math.hypot(dAlpha.re, dAlpha.im) * Math.hypot(dBeta.re, dBeta.im);
+      if (!(mag > 0)) return true;
+      const det = dAlpha.re * dBeta.im - dAlpha.im * dBeta.re;
+      if (Math.abs(det) < 1e-9 * mag) return true;
+      const currentSign = det > 0 ? 1 : -1;
+      if (sign === 0) sign = currentSign;
+      else if (sign !== currentSign) return true;
+    }
+  }
+  return false;
+}
+
 export function distanceFromOriginToSegment(seg: Segment): number {
   const dx = seg.p1.re - seg.p0.re;
   const dy = seg.p1.im - seg.p0.im;

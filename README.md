@@ -18,12 +18,14 @@ Line/region pairs:
 - **Power B^A**: B(α)^A(α), region B(β)^A(α)
 - **Exp**: exp(A(α) + B(α)), region exp(A(α) + B(β))
 - **Log**: Log(A(α) · B(α)), region Log(A(α) · B(β))
+- **Dot/cross product**: A(α) · conj(B(α)), region A(α) · conj(B(β))
+- **Ratio**: (A(α) − B(α)) / (A(α) + B(α)), region (A(α) − B(β)) / (A(α) + B(β))
+- **Log sum**: Log(A(α) + B(α)), region Log(A(α) + B(β))
+- **Exp product**: exp(A(α) · B(α)), region exp(A(α) · B(β))
 
-Additional curves:
+Additional curve:
 
-- **Power family** A(α)^c, with the exponent `c` adjustable from −3 to 3 in the panel below the plot
 - **Reciprocal** 1 / A(α)
-- **Dot/cross product** A(α) · conj(B(α))
 
 By default only the Sum and Product line/region plots are enabled. Every operation can be toggled independently or as a line/region pair, and the readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
 
@@ -34,11 +36,10 @@ By default only the Sum and Product line/region plots are enabled. Every operati
 - **Scroll / right-drag**: zoom and pan the view.
 - **Fit view**: reset the viewport to fit the visible curves and regions.
 - **α slider / Play α**: inspect or animate the corresponding pair of points.
-- **c slider**: change the exponent for the real power family A(α)^c.
 - **Hover or focus series controls**: read a description of the operation and its rendering.
 - **Theme button**: switch between dark and light modes.
 
-Segment positions, display toggles, α, `c`, draw mode, view transform, and theme are saved to `localStorage` and restored on reload.
+Segment positions, display toggles, α, draw mode, view transform, and theme are saved to `localStorage` and restored on reload.
 
 ## Rendering and sampling
 
