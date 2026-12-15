@@ -2,7 +2,7 @@
 
 An interactive complex-plane visualizer built with Vite, React, and TypeScript. It starts with two line segments, A(α) and B(α), parameterized by α from 0 to 1, then draws the curves and filled regions formed by combining corresponding and independent points on those segments.
 
-![Complex Geometry Visualizer screenshot](docs/images/complexvis-screenshot.png)
+![Sum, product, and quotient line and region plots](docs/images/complexvis-quotient.png)
 
 ## What it shows
 
@@ -27,9 +27,9 @@ Additional curve:
 
 - **Reciprocal** 1 / A(α)
 
-The screenshot below shows the Sum, Product, and Quotient line/region plots together with the reciprocal curve:
+The screenshot below shows a denser combination of enabled series:
 
-![Quotient, product, and sum regions with reciprocal curve](docs/images/complexvis-quotient.png)
+![Complex Geometry Visualizer screenshot](docs/images/complexvis-screenshot.png)
 
 By default only the Sum and Product line/region plots are enabled. Every operation can be toggled independently or as a line/region pair, and the readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
 
@@ -63,8 +63,8 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 - `src/theme.ts`: dark and light canvas palettes.
 - `src/index.css`: application styling, including light/dark theme overrides.
 - `public/favicon.svg`: custom complex-plane favicon.
-- `docs/images/complexvis-screenshot.png`: main screenshot used in this README.
-- `docs/images/complexvis-quotient.png`: screenshot showing the quotient and reciprocal plots.
+- `docs/images/complexvis-quotient.png`: screenshot showing the simpler sum, product, and quotient plots.
+- `docs/images/complexvis-screenshot.png`: screenshot showing a denser combination of series.
 
 ## Development
 
