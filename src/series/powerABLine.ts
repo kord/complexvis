@@ -10,14 +10,14 @@ const powerABLine: LineSeriesEntry = {
   lightColor: '#0d9488',
   swatch: 'pow-ab',
   requiresB: true,
-  cache: 'static',
+  cache: 'adaptive',
   chipName: 'A(α)^B(α)',
   chipClass: 'chip-pow-ab',
   regionKey: 'regPowAB',
   sample: (ctx) => {
     const { A, B } = ctx;
     if (!A || !B) return [];
-    return samplePowerCurve('ab', 300, A, B);
+    return samplePowerCurve('ab', A, B, ctx.tolerance);
   },
   evaluate: (a, b) => (b ? cpow(a, b) : null),
 };

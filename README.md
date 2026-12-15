@@ -59,6 +59,7 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 - `src/complex.ts`: complex arithmetic, branch handling, formatting, and adaptive curve sampling.
 - `src/plane.ts`: canvas renderer, view transform, pointer interactions, curve/region caching, and deferred rebuild logic.
 - `src/series/`: one module per line or region series, plus shared helpers and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
+- `src/series/seriesSampling.test.ts`: sampling-quality regression tests that measure screen-space deviation and jagged-chord density across every line series, multiple segment configurations, and multiple viewport scales.
 - `src/App.tsx`: React UI, legend/readout controls, tooltips, animation, and localStorage persistence.
 - `src/theme.ts`: dark and light canvas palettes.
 - `src/index.css`: application styling, including light/dark theme overrides.
@@ -75,11 +76,13 @@ npm install
 npm run dev
 npm run build
 npm run lint
+npm test
 npm run preview
 ```
 
 - `npm run dev` starts the Vite development server.
 - `npm run build` type-checks with TypeScript and builds the production bundle.
 - `npm run lint` runs Oxlint.
+- `npm test` runs the Vitest suite, including curve-sampling quality checks across all line series, segment configurations, and viewport scales.
 - `npm run preview` serves the production build locally.
 - `npm run deploy` builds and deploys through Firebase (`firebase.json` / `.firebaserc` must be configured for the target project).

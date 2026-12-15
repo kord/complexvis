@@ -177,9 +177,14 @@ export function sampleAdaptiveCurve(
     current.push(b.val);
   };
 
-  const start = sampleAt(0);
-  if (start.val) current = [start.val];
-  process(start, sampleAt(1), 0);
+  // Seed with a modest uniform grid so narrow features (for example a pole
+  // near the segment or fast oscillation) cannot hide between a single pair of
+  // endpoints. The adaptive passes then refine each seeded interval.
+  const SEED_SEGMENTS = 32;
+  const seeds: CurveSample[] = [];
+  for (let i = 0; i <= SEED_SEGMENTS; i++) seeds.push(sampleAt(i / SEED_SEGMENTS));
+  if (seeds[0].val) current = [seeds[0].val];
+  for (let i = 0; i < SEED_SEGMENTS; i++) process(seeds[i], seeds[i + 1], 0);
   flush();
   return curves;
 }
@@ -257,31 +262,20 @@ export function sampleExpProductCurve(A: Segment, B: Segment, tolerance: number)
   );
 }
 
-export function samplePowerCurve(kind: PowerKind, N: number, A: Segment, B: Segment): Complex[][] {
-  const curves: Complex[][] = [];
-  let current: Complex[] = [];
-  let prevBase: Complex | null = null;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const a = lerp(A.p0, A.p1, t);
-    const b = lerp(B.p0, B.p1, t);
-    const base = kind === 'ab' ? a : b;
-    const exponent = kind === 'ab' ? b : a;
-    const val = cpow(base, exponent);
-    const broken = prevBase !== null && crossesBranchCut(prevBase, base);
-    if (val === null || broken) {
-      if (current.length) {
-        curves.push(current);
-        current = [];
-      }
-      prevBase = base;
-      if (val === null) continue;
-    }
-    current.push(val);
-    prevBase = base;
-  }
-  if (current.length) curves.push(current);
-  return curves;
+export function samplePowerCurve(
+  kind: PowerKind,
+  A: Segment,
+  B: Segment,
+  tolerance: number,
+): Complex[][] {
+  const baseSeg = kind === 'ab' ? A : B;
+  const expSeg = kind === 'ab' ? B : A;
+  return sampleAdaptiveCurve(
+    (t) => lerp(baseSeg.p0, baseSeg.p1, t),
+    (base, t) => cpow(base, lerp(expSeg.p0, expSeg.p1, t)),
+    (raw0, raw1) => crossesBranchCut(raw0, raw1) || crossesOriginSegment(raw0, raw1),
+    tolerance,
+  );
 }
 
 export function round2(n: number): number {
