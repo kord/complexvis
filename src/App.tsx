@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { add, cpow, fmtComplex, lerp, mul } from './complex';
+import { add, cexp, clog, cpow, div, fmtComplex, lerp, mul, sub } from './complex';
 import type { Complex, Segment } from './complex';
 import { DEFAULT_VISIBLE, PlaneEngine } from './plane';
 import type { DrawMode, LayerKey, VisibleMap } from './plane';
@@ -33,6 +33,16 @@ const LAYER_PAIRS: LayerPair[] = [
     region: { key: 'regProd', label: 'Product region A(α) · B(β)', swatch: 'block prod' },
   },
   {
+    label: 'Difference',
+    line: { key: 'lineDiff', label: 'Difference line A(α) − B(α)', swatch: 'diff' },
+    region: { key: 'regDiff', label: 'Difference region A(α) − B(β)', swatch: 'block diff' },
+  },
+  {
+    label: 'Quotient',
+    line: { key: 'lineQuot', label: 'Quotient line A(α) / B(α)', swatch: 'quot' },
+    region: { key: 'regQuot', label: 'Quotient region A(α) / B(β)', swatch: 'block quot' },
+  },
+  {
     label: 'Power A^B',
     line: { key: 'linePowAB', label: 'Power line A(α)^B(α)', swatch: 'pow-ab' },
     region: { key: 'regPowAB', label: 'Power region A(α)^B(β)', swatch: 'block pow-ab' },
@@ -42,17 +52,31 @@ const LAYER_PAIRS: LayerPair[] = [
     line: { key: 'linePowBA', label: 'Power line B(α)^A(α)', swatch: 'pow-ba' },
     region: { key: 'regPowBA', label: 'Power region B(β)^A(α)', swatch: 'block pow-ba' },
   },
+  {
+    label: 'Exp',
+    line: { key: 'lineExp', label: 'Exponential line exp(A(α) + B(α))', swatch: 'exp' },
+    region: { key: 'regExp', label: 'Exponential region exp(A(α) + B(β))', swatch: 'block exp' },
+  },
+  {
+    label: 'Log',
+    line: { key: 'lineLog', label: 'Log line Log(A(α) · B(α))', swatch: 'log' },
+    region: { key: 'regLog', label: 'Log region Log(A(α) · B(β))', swatch: 'block log' },
+  },
 ];
 
-type ReadoutKey = 'a' | 'b' | 'sum' | 'prod' | 'powAB' | 'powBA';
+type ReadoutKey = 'a' | 'b' | 'sum' | 'prod' | 'diff' | 'quot' | 'powAB' | 'powBA' | 'exp' | 'log';
 
 const CHIPS: { key: ReadoutKey; name: string; className: string }[] = [
   { key: 'a', name: 'A(α)', className: 'chip-a' },
   { key: 'b', name: 'B(α)', className: 'chip-b' },
   { key: 'sum', name: 'A(α) + B(α)', className: 'chip-sum' },
   { key: 'prod', name: 'A(α) · B(α)', className: 'chip-prod' },
+  { key: 'diff', name: 'A(α) − B(α)', className: 'chip-diff' },
+  { key: 'quot', name: 'A(α) / B(α)', className: 'chip-quot' },
   { key: 'powAB', name: 'A(α)^B(α)', className: 'chip-pow-ab' },
   { key: 'powBA', name: 'B(α)^A(α)', className: 'chip-pow-ba' },
+  { key: 'exp', name: 'exp(A(α) + B(α))', className: 'chip-exp' },
+  { key: 'log', name: 'Log(A(α) · B(α))', className: 'chip-log' },
 ];
 
 interface Segments {
@@ -81,8 +105,12 @@ function computeReadouts(A: Segment, B: Segment, alpha: number): Record<ReadoutK
     b,
     sum: add(a, b),
     prod: mul(a, b),
+    diff: sub(a, b),
+    quot: div(a, b),
     powAB: cpow(a, b),
     powBA: cpow(b, a),
+    exp: cexp(add(a, b)),
+    log: clog(mul(a, b)),
   };
 }
 
@@ -205,19 +233,19 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <h1>Sum, Product &amp; Powers of Two Complex Segments</h1>
+        <h1>Sum, Product, Quotient, Powers, Exp &amp; Log of Two Complex Segments</h1>
         <p className="sub">
           Pair corresponding points A(α) and B(α) as α runs from 0 to 1. Shaded regions show each combination when α
-          (on A) and β (on B) vary independently: A(α) + B(β), A(α)·B(β), A(α)^B(β), and B(β)^A(α).
+          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), and Log(A·B).
         </p>
         <p id="hint" className="hint" role="status" aria-live="polite">
           {hint}
         </p>
       </header>
 
-      <div className="layers" aria-label="Visible lines and regions">
-        <div className="layer-group">
-          <span className="group-label">Segments</span>
+      <div className="layers" aria-label="Display">
+        <div className="layer-group legend-title-row">
+          <span className="group-label">Display</span>
           {SEGMENT_LAYERS.map((item) => (
             <button
               key={item.key}
@@ -232,41 +260,43 @@ export default function App() {
             </button>
           ))}
         </div>
-        {LAYER_PAIRS.map((pair) => {
-          const lineOn = visible[pair.line.key];
-          const regionOn = visible[pair.region.key];
-          const checked = lineOn && regionOn ? true : !lineOn && !regionOn ? false : 'mixed';
-          return (
-            <div className="layer-group pair-group" key={pair.label}>
-              <button
-                type="button"
-                className="group-toggle"
-                role="checkbox"
-                aria-checked={checked}
-                title={`Show or hide the ${pair.label} line and region together`}
-                onClick={() => togglePair(pair.line.key, pair.region.key)}
-              >
-                <span className="check-box" aria-hidden="true"></span>
-                {pair.label}
-              </button>
-              {[pair.line, pair.region].map((item) => (
+        <div className="legend-grid">
+          {LAYER_PAIRS.map((pair) => {
+            const lineOn = visible[pair.line.key];
+            const regionOn = visible[pair.region.key];
+            const checked = lineOn && regionOn ? true : !lineOn && !regionOn ? false : 'mixed';
+            return (
+              <div className="layer-group pair-group" key={pair.label}>
                 <button
-                  key={item.key}
                   type="button"
-                  className="layer-toggle"
-                  data-layer={item.key}
-                  aria-pressed={visible[item.key]}
-                  aria-label={item.label}
-                  title={item.label}
-                  onClick={() => toggleLayer(item.key)}
+                  className="group-toggle"
+                  role="checkbox"
+                  aria-checked={checked}
+                  title={`Show or hide the ${pair.label} line and region together`}
+                  onClick={() => togglePair(pair.line.key, pair.region.key)}
                 >
-                  <i className={`swatch ${item.swatch}`}></i>
-                  {item.key.startsWith('line') ? 'Line' : 'Region'}
+                  <span className="check-box" aria-hidden="true"></span>
+                  {pair.label}
                 </button>
-              ))}
-            </div>
-          );
-        })}
+                {[pair.line, pair.region].map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="layer-toggle"
+                    data-layer={item.key}
+                    aria-pressed={visible[item.key]}
+                    aria-label={item.label}
+                    title={item.label}
+                    onClick={() => toggleLayer(item.key)}
+                  >
+                    <i className={`swatch ${item.swatch}`}></i>
+                    {item.key.startsWith('line') ? 'Line' : 'Region'}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <div className="stage" id="stage">

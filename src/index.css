@@ -13,6 +13,10 @@
     --prod: #ff5c8a;
     --pow-ab: #2dd4bf;
     --pow-ba: #a3e635;
+    --diff: #ff6b6b;
+    --quot: #e879f9;
+    --exp: #7dd3fc;
+    --log: #fde047;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -61,8 +65,21 @@
   .layers {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    align-items: stretch;
+    gap: 8px;
     padding: 0 2px;
+  }
+  .legend-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .legend-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 7px 8px;
+    align-items: stretch;
   }
   .layer-group {
     display: flex;
@@ -111,6 +128,10 @@
   .swatch.prod { background: var(--prod); }
   .swatch.pow-ab { background: var(--pow-ab); }
   .swatch.pow-ba { background: var(--pow-ba); }
+  .swatch.diff { background: var(--diff); }
+  .swatch.quot { background: var(--quot); }
+  .swatch.exp { background: var(--exp); }
+  .swatch.log { background: var(--log); }
   .stage {
     position: relative;
     height: clamp(380px, 64vh, 680px);
@@ -192,7 +213,7 @@
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
   .readouts {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 8px;
   }
   .chip {
@@ -212,6 +233,10 @@
   .chip-prod { --chip: var(--prod); }
   .chip-pow-ab { --chip: var(--pow-ab); }
   .chip-pow-ba { --chip: var(--pow-ba); }
+  .chip-diff { --chip: var(--diff); }
+  .chip-quot { --chip: var(--quot); }
+  .chip-exp { --chip: var(--exp); }
+  .chip-log { --chip: var(--log); }
   .chip-name {
     font-size: 11px;
     letter-spacing: 0.02em;
@@ -248,11 +273,17 @@
   }
 
   .pair-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
     padding: 3px 4px 3px 3px;
     border: 1px solid #182132;
     border-radius: 12px;
     background: rgba(15, 20, 32, 0.55);
   }
+  .pair-group .group-toggle { justify-self: start; }
+  .pair-group .layer-toggle { justify-content: center; }
   .group-toggle {
     display: inline-flex;
     align-items: center;

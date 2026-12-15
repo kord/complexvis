@@ -13,10 +13,34 @@ export type PowerKind = 'ab' | 'ba';
 
 export const add = (p: Complex, q: Complex): Complex => ({ re: p.re + q.re, im: p.im + q.im });
 
+export const sub = (p: Complex, q: Complex): Complex => ({ re: p.re - q.re, im: p.im - q.im });
+
 export const mul = (p: Complex, q: Complex): Complex => ({
   re: p.re * q.re - p.im * q.im,
   im: p.re * q.im + p.im * q.re,
 });
+
+export function div(p: Complex, q: Complex): Complex | null {
+  const d = q.re * q.re + q.im * q.im;
+  if (d === 0) return null;
+  const re = (p.re * q.re + p.im * q.im) / d;
+  const im = (p.im * q.re - p.re * q.im) / d;
+  return Number.isFinite(re) && Number.isFinite(im) ? { re, im } : null;
+}
+
+export function cexp(z: Complex): Complex | null {
+  if (z.re > 709) return null;
+  const mag = Math.exp(z.re);
+  const re = mag * Math.cos(z.im);
+  const im = mag * Math.sin(z.im);
+  return Number.isFinite(re) && Number.isFinite(im) ? { re, im } : null;
+}
+
+export function clog(z: Complex): Complex | null {
+  const r = Math.hypot(z.re, z.im);
+  if (r === 0) return null;
+  return { re: Math.log(r), im: Math.atan2(z.im, z.re) };
+}
 
 export const lerp = (p: Complex, q: Complex, t: number): Complex => ({
   re: p.re + (q.re - p.re) * t,
@@ -28,6 +52,15 @@ export const sumAt = (A: Segment, B: Segment, t: number): Complex =>
 
 export const productAt = (A: Segment, B: Segment, t: number): Complex =>
   mul(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t));
+
+export const quotientAt = (A: Segment, B: Segment, t: number): Complex | null =>
+  div(lerp(A.p0, A.p1, t), lerp(B.p0, B.p1, t));
+
+export const expSumAt = (A: Segment, B: Segment, t: number): Complex | null =>
+  cexp(sumAt(A, B, t));
+
+export const logProductAt = (A: Segment, B: Segment, t: number): Complex | null =>
+  clog(productAt(A, B, t));
 
 // Principal complex power: base^exponent = exp(exponent * Log(base)).
 export function cpow(base: Complex, exponent: Complex): Complex | null {
@@ -63,6 +96,115 @@ export function crossesBranchCut(prev: Complex, cur: Complex): boolean {
   const t = prev.im / (prev.im - cur.im);
   const x = prev.re + (cur.re - prev.re) * t;
   return x <= 0;
+}
+
+export function crossesOriginSegment(prev: Complex, cur: Complex): boolean {
+  const mPrev = Math.hypot(prev.re, prev.im);
+  const mCur = Math.hypot(cur.re, cur.im);
+  if (mPrev === 0 || mCur === 0) return true;
+  const cross = prev.re * cur.im - prev.im * cur.re;
+  const dot = prev.re * cur.re + prev.im * cur.im;
+  return Math.abs(cross) <= 1e-9 * mPrev * mCur && dot <= 0;
+}
+
+interface CurveSample {
+  t: number;
+  raw: Complex;
+  val: Complex | null;
+}
+
+const ADAPTIVE_CURVE_MAX_DEPTH = 13;
+
+export function sampleAdaptiveCurve(
+  rawAt: (t: number) => Complex,
+  valueAt: (raw: Complex, t: number) => Complex | null,
+  hasJump: (raw0: Complex, raw1: Complex) => boolean,
+  tolerance: number,
+): Complex[][] {
+  const curves: Complex[][] = [];
+  let current: Complex[] = [];
+  const flush = () => {
+    if (current.length) {
+      curves.push(current);
+      current = [];
+    }
+  };
+  const sampleAt = (t: number): CurveSample => {
+    const raw = rawAt(t);
+    return { t, raw, val: valueAt(raw, t) };
+  };
+
+  const process = (a: CurveSample, b: CurveSample, depth: number) => {
+    if (hasJump(a.raw, b.raw)) {
+      if (depth < ADAPTIVE_CURVE_MAX_DEPTH) {
+        const m = sampleAt((a.t + b.t) / 2);
+        process(a, m, depth + 1);
+        process(m, b, depth + 1);
+        return;
+      }
+      flush();
+      if (b.val) current = [b.val];
+      return;
+    }
+    if (depth < ADAPTIVE_CURVE_MAX_DEPTH) {
+      const m = sampleAt((a.t + b.t) / 2);
+      let refine = !a.val || !b.val || !m.val;
+      if (!refine && a.val && b.val && m.val) {
+        const chordRe = (a.val.re + b.val.re) / 2;
+        const chordIm = (a.val.im + b.val.im) / 2;
+        if (Math.hypot(m.val.re - chordRe, m.val.im - chordIm) > tolerance) refine = true;
+      }
+      if (refine) {
+        process(a, m, depth + 1);
+        process(m, b, depth + 1);
+        return;
+      }
+    }
+    if (!a.val) {
+      flush();
+      if (b.val) current = [b.val];
+      return;
+    }
+    if (!b.val) {
+      flush();
+      return;
+    }
+    if (!current.length) current = [a.val];
+    current.push(b.val);
+  };
+
+  const start = sampleAt(0);
+  if (start.val) current = [start.val];
+  process(start, sampleAt(1), 0);
+  flush();
+  return curves;
+}
+
+export function sampleQuotientCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => lerp(B.p0, B.p1, t),
+    (den, t) => div(lerp(A.p0, A.p1, t), den),
+    crossesOriginSegment,
+    tolerance,
+  );
+}
+
+export function sampleExpCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => sumAt(A, B, t),
+    (raw) => cexp(raw),
+    () => false,
+    tolerance,
+  );
+}
+
+export function sampleLogCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
+  return sampleAdaptiveCurve(
+    (t) => productAt(A, B, t),
+    (z) => clog(z),
+    crossesBranchCut,
+    tolerance,
+  );
 }
 
 export function samplePowerCurve(kind: PowerKind, N: number, A: Segment, B: Segment): Complex[][] {
