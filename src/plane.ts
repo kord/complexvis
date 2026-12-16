@@ -1203,7 +1203,7 @@ export class PlaneEngine {
   };
 
   private updateCursor() {
-    const { canvas, drag, drawMode, A, B } = this;
+    const { canvas, drag, drawMode } = this;
     if (drag) {
       canvas.style.cursor = drag.kind === 'new' ? 'crosshair' : 'grabbing';
       return;
@@ -1217,19 +1217,23 @@ export class PlaneEngine {
     const nextKey = hit ? `${hit.kind}:${hit.seg}:${hit.kind === 'endpoint' ? hit.index : ''}` : '';
     this.hover = hit;
     if (hit) canvas.style.cursor = hit.kind === 'endpoint' ? 'grab' : 'move';
-    else canvas.style.cursor = A && B ? 'default' : 'crosshair';
+    else canvas.style.cursor = 'grab';
     if (prevKey !== nextKey) this.draw();
   }
 
+  private beginPan() {
+    this.drag = { kind: 'pan', startX: this.pointer.x, startY: this.pointer.y, cx: this.view.cx, cy: this.view.cy };
+  }
+
   private onPointerDown = (e: PointerEvent) => {
-    const { canvas, A, B, drawMode } = this;
+    const { canvas, drawMode } = this;
     if (!this.viewInit || this.drag) return;
     this.pointer = this.pointerPos(e);
     if (e.button === 1 || e.button === 2) {
       e.preventDefault();
       this.callbacks.onPause?.();
       this.hover = null;
-      this.drag = { kind: 'pan', startX: this.pointer.x, startY: this.pointer.y, cx: this.view.cx, cy: this.view.cy };
+      this.beginPan();
       if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
       this.updateCursor();
       return;
@@ -1278,20 +1282,8 @@ export class PlaneEngine {
       return;
     }
 
-    if (!A || !B) {
-      const target: SegName = !A ? 'A' : 'B';
-      this.drawMode = target;
-      this.drag = {
-        kind: 'new',
-        seg: target,
-        startWorld: this.toWorld(this.pointer.x, this.pointer.y),
-        start: { x: this.pointer.x, y: this.pointer.y },
-        current: { x: this.pointer.x, y: this.pointer.y },
-      };
-      this.callbacks.onDrawModeChange?.(this.drawMode);
-      this.updateCursor();
-      this.draw();
-    }
+    this.beginPan();
+    this.updateCursor();
   };
 
   private onPointerMove = (e: PointerEvent) => {

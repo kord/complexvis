@@ -31,19 +31,20 @@ The screenshot below shows a denser combination of enabled series:
 
 ![Complex Geometry Visualizer screenshot](docs/images/complexvis-screenshot.png)
 
-By default only the Sum and Product line/region plots are enabled. Every operation can be toggled independently or as a line/region pair, and the readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
+By default only the Sum and Product plots are enabled. Each operation has a single checkbox, and the **Parameters** control switches between showing curves (α = β), regions (α, β independent), or both. Curve-only entries such as the reciprocal are hidden in Regions mode. The readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
 
 ## Controls
 
 - **Draw A / Draw B**: drag on the complex plane to draw or redraw a segment.
 - **Drag endpoints or whole segments**: adjust A(α) and B(α) directly.
-- **Scroll / right-drag**: zoom and pan the view.
+- **Parameters**: switch between Curves (α = β), Both, and Regions (α, β independent).
+- **Pan / zoom**: drag empty space (or right-drag) to pan; scroll to zoom.
 - **Fit view**: reset the viewport to fit the visible curves and regions.
 - **α slider / Play α**: inspect or animate the corresponding pair of points.
 - **Hover or focus series controls**: read a description of the operation and its rendering.
 - **Theme button**: switch between dark and light modes.
 
-Segment positions, display toggles, α, draw mode, view transform, and theme are saved to `localStorage` and restored on reload.
+Segment positions, display toggles, parameter mode, α, draw mode, view transform, and theme are saved to `localStorage` and restored on reload.
 
 ## Rendering and sampling
 
@@ -60,6 +61,7 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 - `src/plane.ts`: canvas renderer, view transform, pointer interactions, curve/region caching, and deferred rebuild logic.
 - `src/series/`: one module per line or region series, plus shared helpers and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
 - `src/series/seriesSampling.test.ts`: sampling-quality regression tests that measure screen-space deviation and jagged-chord density across every line series, multiple segment configurations, and multiple viewport scales.
+- `src/parameterMode.ts`: the Curves / Both / Regions parameter-mode model and helpers for deriving the visible layer map.
 - `src/App.tsx`: React UI, legend/readout controls, tooltips, animation, and localStorage persistence.
 - `src/theme.ts`: dark and light canvas palettes.
 - `src/index.css`: application styling, including light/dark theme overrides.

@@ -4,6 +4,8 @@ import type { Complex, Segment } from './complex';
 import { DEFAULT_VISIBLE, PlaneEngine } from './plane';
 import type { DrawMode, LayerKey, View, VisibleMap } from './plane';
 import { EXTRA_LINES, LINE_SERIES, SERIES_GROUPS } from './series';
+import { PARAMETER_MODE_OPTIONS, applyParameterMode, normalizeVisiblePairs } from './parameterMode';
+import type { ParameterMode } from './parameterMode';
 import type { Theme } from './theme';
 
 const STORAGE_KEY = 'complexvis:state:v1';
@@ -16,6 +18,7 @@ interface PersistedState {
   drawMode: DrawMode;
   view: View | null;
   theme: Theme;
+  parameterMode: ParameterMode;
 }
 
 function parseComplex(value: unknown): Complex | null {
@@ -49,6 +52,7 @@ function defaultPersistedState(): PersistedState {
     drawMode: 'A',
     view: null,
     theme: 'dark',
+    parameterMode: 'both',
   };
 }
 
@@ -91,14 +95,19 @@ function loadPersistedState(): PersistedState {
       }
     }
     const theme: Theme = obj.theme === 'light' ? 'light' : 'dark';
+    const parameterMode: ParameterMode =
+      obj.parameterMode === 'curves' || obj.parameterMode === 'regions' || obj.parameterMode === 'both'
+        ? obj.parameterMode
+        : 'both';
     return {
       A: parseSegment(obj.A),
       B: parseSegment(obj.B),
-      visible,
+      visible: normalizeVisiblePairs(visible),
       alpha,
       drawMode,
       view,
       theme,
+      parameterMode,
     };
   } catch {
     return fallback;
@@ -162,7 +171,7 @@ function getHint(A: Segment | null, B: Segment | null, drawMode: DrawMode): stri
   if (!A && !B) return 'Drag on the plane to draw segment A.';
   if (!A) return 'Drag on the plane to draw segment A, or drag segment B to adjust it.';
   if (!B) return 'Drag on the plane to draw segment B, or drag segment A to adjust it.';
-  return 'Drag endpoints or whole segments to adjust. Scroll to zoom, right drag to pan.';
+  return 'Drag segments or endpoints to adjust them. Drag empty space to pan, scroll to zoom.';
 }
 
 export default function App() {
@@ -172,6 +181,7 @@ export default function App() {
   const [drawMode, setDrawMode] = useState<DrawMode>(INITIAL_STATE.drawMode);
   const [alpha, setAlpha] = useState(INITIAL_STATE.alpha);
   const [theme, setTheme] = useState<Theme>(INITIAL_STATE.theme);
+  const [parameterMode, setParameterMode] = useState<ParameterMode>(INITIAL_STATE.parameterMode);
   const [playing, setPlaying] = useState(false);
   const [segments, setSegments] = useState<Segments>({ A: INITIAL_STATE.A, B: INITIAL_STATE.B });
   const [tooltip, setTooltip] = useState<{ text: string; left: number; top: number; below: boolean } | null>(null);
@@ -179,6 +189,7 @@ export default function App() {
   const dirRef = useRef(1);
   const visibleRef = useRef(visible);
   const themeRef = useRef(theme);
+  const parameterModeRef = useRef(parameterMode);
   const drawModeRef = useRef(drawMode);
   const segmentsRef = useRef(segments);
   const initialViewRef = useRef<View | null>(INITIAL_STATE.view);
@@ -194,6 +205,7 @@ export default function App() {
       drawMode: drawModeRef.current,
       view: engine ? engine.getView() : initialViewRef.current,
       theme: themeRef.current,
+      parameterMode: parameterModeRef.current,
     };
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -226,7 +238,7 @@ export default function App() {
       onViewChange: schedulePersist,
     });
     engineRef.current = engine;
-    engine.setVisible(visibleRef.current);
+    engine.setVisible(applyParameterMode(visibleRef.current, parameterModeRef.current));
     engine.setDrawMode(drawModeRef.current);
     engine.setAlpha(alphaRef.current);
     engine.setTheme(themeRef.current);
@@ -245,11 +257,12 @@ export default function App() {
     drawModeRef.current = drawMode;
     alphaRef.current = alpha;
     themeRef.current = theme;
-  }, [segments, visible, alpha, drawMode, theme]);
+    parameterModeRef.current = parameterMode;
+  }, [segments, visible, alpha, drawMode, theme, parameterMode]);
 
   useEffect(() => {
     schedulePersist();
-  }, [segments, visible, alpha, drawMode, theme, schedulePersist]);
+  }, [segments, visible, alpha, drawMode, theme, parameterMode, schedulePersist]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -277,9 +290,11 @@ export default function App() {
     };
   }, [persistNow]);
 
+  const renderedVisible = useMemo(() => applyParameterMode(visible, parameterMode), [visible, parameterMode]);
+
   useEffect(() => {
-    engineRef.current?.setVisible(visible);
-  }, [visible]);
+    engineRef.current?.setVisible(renderedVisible);
+  }, [renderedVisible]);
 
   useEffect(() => {
     engineRef.current?.setDrawMode(drawMode);
@@ -421,6 +436,16 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const handleParameterModeChange = (mode: ParameterMode) => {
+    setTooltip(null);
+    setParameterMode(mode);
+  };
+
+  const activeChips =
+    parameterMode === 'regions'
+      ? CHIPS.filter((chip) => chip.key === 'lineA' || chip.key === 'lineB' || chip.layers.length > 1)
+      : CHIPS;
+
   return (
     <div className="app">
       <header className="top">
@@ -451,9 +476,8 @@ export default function App() {
         </button>
         <h1>Complex Geometry Visualizer</h1>
         <p className="sub">
-          Pair corresponding points A(α) and B(α) as α runs from 0 to 1. Shaded regions show each combination when α
-          (on A) and β (on B) vary independently: A ± B, A·B, A / B, A^B, B^A, exp(A + B), Log(A·B), A·conj(B),
-          (A − B)/(A + B), Log(A + B), and exp(A·B). Extra curve: reciprocal 1 / A.
+          Explore complex operations on two segments, A(α) and B(α). Use <strong>Parameters</strong> to show pointwise
+          curves (α = β), independent-parameter regions (α, β), or both.
         </p>
         <p id="hint" className="hint" role="status" aria-live="polite">
           {hint}
@@ -479,56 +503,62 @@ export default function App() {
           ))}
         </div>
         <div className="layer-group legend-title-row">
-          <span className="group-label">Extras</span>
-          {EXTRA_LINES.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className="layer-toggle"
-              data-layer={item.key}
-              data-tooltip={item.description}
-              aria-pressed={visible[item.key]}
-              onClick={() => toggleLayer(item.key)}
-            >
-              <i className={`swatch ${item.swatch}`}></i>
-              {item.label}
-            </button>
-          ))}
+          <span className="group-label">Parameters</span>
+          <div className="mode-seg" role="group" aria-label="Parameter mode">
+            {PARAMETER_MODE_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className={`mode-btn${parameterMode === option.key ? ' active' : ''}`}
+                aria-pressed={parameterMode === option.key}
+                data-tooltip={option.description}
+                onClick={() => handleParameterModeChange(option.key)}
+              >
+                {option.label}
+                {option.detail ? <span className="mode-detail">{option.detail}</span> : null}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="legend-grid">
+        {parameterMode !== 'regions' ? (
+          <div className="layer-group legend-title-row">
+            <span className="group-label">Extras</span>
+            {EXTRA_LINES.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className="layer-toggle"
+                data-layer={item.key}
+                data-tooltip={item.description}
+                aria-pressed={visible[item.key]}
+                onClick={() => toggleLayer(item.key)}
+              >
+                <i className={`swatch ${item.swatch}`}></i>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="series-grid">
           {SERIES_GROUPS.map((pair) => {
-            const lineOn = visible[pair.line.key];
-            const regionOn = visible[pair.region.key];
-            const checked = lineOn && regionOn ? true : !lineOn && !regionOn ? false : 'mixed';
+            const enabled = visible[pair.line.key];
+            const swatch = parameterMode === 'curves' ? pair.line.swatch : pair.region.swatch;
+            const target =
+              parameterMode === 'curves' ? 'curve' : parameterMode === 'regions' ? 'region' : 'curve and region';
             return (
-              <div className="layer-group pair-group" key={pair.label}>
-                <button
-                  type="button"
-                  className="group-toggle"
-                  role="checkbox"
-                  aria-checked={checked}
-                  data-tooltip={`${pair.description} Click to show or hide both Line and Region together.`}
-                  onClick={() => togglePair(pair.line.key, pair.region.key)}
-                >
-                  <span className="check-box" aria-hidden="true"></span>
-                  {pair.label}
-                </button>
-                {[pair.line, pair.region].map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className="layer-toggle"
-                    data-layer={item.key}
-                    data-tooltip={item.description}
-                    aria-pressed={visible[item.key]}
-                    aria-label={item.label}
-                    onClick={() => toggleLayer(item.key)}
-                  >
-                    <i className={`swatch ${item.swatch}`}></i>
-                    {item.kind === 'line' ? 'Line' : 'Region'}
-                  </button>
-                ))}
-              </div>
+              <button
+                key={pair.label}
+                type="button"
+                className="group-toggle series-toggle"
+                role="checkbox"
+                aria-checked={enabled}
+                data-tooltip={`${pair.description} Click to show or hide the ${target}.`}
+                onClick={() => togglePair(pair.line.key, pair.region.key)}
+              >
+                <span className="check-box" aria-hidden="true"></span>
+                <i className={`swatch ${swatch}`}></i>
+                {pair.label}
+              </button>
             );
           })}
         </div>
@@ -604,25 +634,36 @@ export default function App() {
         </div>
 
         <div className="readouts">
-          {CHIPS.map((chip) => {
+          {activeChips.map((chip) => {
             const val = readoutValues[chip.key] ?? null;
             const text = val ? fmtComplex(val) : '—';
             const allShown = chip.layers.every((key) => visible[key]);
             const anyShown = chip.layers.some((key) => visible[key]);
             const pressed = allShown ? true : !anyShown ? false : 'mixed';
-            const target = chip.layers.length > 1 ? 'line and region' : 'curve';
+            const isSegment = chip.key === 'lineA' || chip.key === 'lineB';
+            const isPair = chip.layers.length > 1;
+            const target = isSegment
+              ? 'segment'
+              : isPair
+                ? parameterMode === 'curves'
+                  ? 'curve'
+                  : parameterMode === 'regions'
+                    ? 'region'
+                    : 'line and region'
+                : 'curve';
             const stateText = allShown
               ? `${target} shown on the plot`
               : anyShown
                 ? `${target} partially shown`
                 : `${target} hidden from the plot`;
+            const clickNoun = target === 'line and region' ? 'both' : `the ${target}`;
             return (
               <button
                 type="button"
                 className={`chip chip-toggle ${chip.className}`}
                 key={chip.key}
                 aria-pressed={pressed}
-                data-tooltip={`${chip.name}: ${stateText}. Click to show or hide ${target === 'curve' ? 'the curve' : 'both'}.`}
+                data-tooltip={`${chip.name}: ${stateText}. Click to show or hide ${clickNoun}.`}
                 onClick={() => toggleChip(chip.layers)}
               >
                 <span className="chip-head">
@@ -637,9 +678,9 @@ export default function App() {
       </div>
 
       <footer className="foot">
-        Ringed dots mark the current α. Check a group to toggle its line and region together, or click Line /
-        Region to toggle each · Hover a series to see its description · Drag endpoints or whole segments to adjust ·
-        Scroll to zoom · Right-drag to pan · <kbd>Esc</kbd> cancels a draw tool.
+        Ringed dots mark the current α · Check an operation or click a readout chip to toggle it · Hover a series for
+        its description · Drag segments or endpoints to adjust them · Drag empty space to pan · Scroll to zoom ·{' '}
+        <kbd>Esc</kbd> cancels a draw tool.
       </footer>
       {tooltip ? (
         <div
