@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { fmtComplex, lerp } from './complex';
 import type { Complex, Segment } from './complex';
 import { DEFAULT_VISIBLE, PlaneEngine } from './plane';
@@ -6,6 +7,8 @@ import type { DrawMode, LayerKey, View, VisibleMap } from './plane';
 import { EXTRA_LINES, LINE_SERIES, SERIES_GROUPS } from './series';
 import { PARAMETER_MODE_OPTIONS, applyParameterMode, normalizeVisiblePairs } from './parameterMode';
 import type { ParameterMode } from './parameterMode';
+import { endpointDraftFromSegments, parseEndpointDraft } from './endpoints';
+import type { EndpointDraft } from './endpoints';
 import type { Theme } from './theme';
 
 const STORAGE_KEY = 'complexvis:state:v1';
@@ -161,6 +164,42 @@ interface Segments {
   B: Segment | null;
 }
 
+interface EndpointRowDef {
+  point: string;
+  reKey: keyof EndpointDraft;
+  imKey: keyof EndpointDraft;
+}
+
+const ENDPOINT_SECTIONS: { title: string; swatch: string; rows: EndpointRowDef[] }[] = [
+  {
+    title: 'Segment A',
+    swatch: 'a',
+    rows: [
+      { point: 'A(0)', reKey: 'a0Re', imKey: 'a0Im' },
+      { point: 'A(1)', reKey: 'a1Re', imKey: 'a1Im' },
+    ],
+  },
+  {
+    title: 'Segment B',
+    swatch: 'b',
+    rows: [
+      { point: 'B(0)', reKey: 'b0Re', imKey: 'b0Im' },
+      { point: 'B(1)', reKey: 'b1Re', imKey: 'b1Im' },
+    ],
+  },
+];
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  if (target.tagName === 'INPUT') {
+    const type = (target as HTMLInputElement).type;
+    return type !== 'range' && type !== 'checkbox' && type !== 'button';
+  }
+  return false;
+}
+
 function getHint(A: Segment | null, B: Segment | null, drawMode: DrawMode): string {
   if (drawMode === 'A') {
     return `Drag on the plane to ${A ? 'redraw' : 'draw'} segment A. Press Esc to cancel.`;
@@ -184,7 +223,13 @@ export default function App() {
   const [parameterMode, setParameterMode] = useState<ParameterMode>(INITIAL_STATE.parameterMode);
   const [playing, setPlaying] = useState(false);
   const [segments, setSegments] = useState<Segments>({ A: INITIAL_STATE.A, B: INITIAL_STATE.B });
+  const [endpointOpen, setEndpointOpen] = useState(false);
+  const [endpointDraft, setEndpointDraft] = useState<EndpointDraft>(() =>
+    endpointDraftFromSegments(INITIAL_STATE.A, INITIAL_STATE.B),
+  );
+  const [endpointError, setEndpointError] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<{ text: string; left: number; top: number; below: boolean } | null>(null);
+  const endpointMenuRef = useRef<HTMLDivElement>(null);
   const alphaRef = useRef(alpha);
   const dirRef = useRef(1);
   const visibleRef = useRef(visible);
@@ -420,15 +465,46 @@ export default function App() {
     setAlpha(v);
   };
 
-  const handlePlayClick = () => {
+  const handlePlayClick = useCallback(() => {
     if (!ready) return;
     if (playing) {
       setPlaying(false);
     } else {
       dirRef.current = 1;
-      alphaRef.current = alpha;
       setPlaying(true);
     }
+  }, [ready, playing]);
+
+  const toggleEndpointPanel = () => {
+    setTooltip(null);
+    if (endpointOpen) {
+      setEndpointOpen(false);
+      setEndpointError(null);
+      return;
+    }
+    setEndpointDraft(endpointDraftFromSegments(segmentsRef.current.A, segmentsRef.current.B));
+    setEndpointError(null);
+    setEndpointOpen(true);
+  };
+
+  const updateEndpointDraft = (key: keyof EndpointDraft, value: string) => {
+    setEndpointDraft((prev) => ({ ...prev, [key]: value }));
+    setEndpointError(null);
+  };
+
+  const handleEndpointSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const parsed = parseEndpointDraft(endpointDraft);
+    if (!parsed) {
+      setEndpointError('Enter finite numbers for every endpoint coordinate.');
+      return;
+    }
+    setPlaying(false);
+    engineRef.current?.setSegments(parsed.A, parsed.B);
+    setSegments({ A: parsed.A, B: parsed.B });
+    segmentsRef.current = { A: parsed.A, B: parsed.B };
+    setEndpointError(null);
+    setEndpointOpen(false);
   };
 
   const toggleTheme = () => {
@@ -440,6 +516,50 @@ export default function App() {
     setTooltip(null);
     setParameterMode(mode);
   };
+
+  useEffect(() => {
+    if (!endpointOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const menu = endpointMenuRef.current;
+      if (menu && !menu.contains(event.target as Node)) {
+        setEndpointOpen(false);
+        setEndpointError(null);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [endpointOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Escape') {
+        if (endpointOpen) {
+          setEndpointOpen(false);
+          setEndpointError(null);
+        }
+        return;
+      }
+      if (event.defaultPrevented || event.repeat || isEditableTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'f') {
+        event.preventDefault();
+        engineRef.current?.fitView();
+        return;
+      }
+      if (key === 'r') {
+        event.preventDefault();
+        engineRef.current?.resetViewToSegments();
+        return;
+      }
+      if (key === 'p') {
+        event.preventDefault();
+        handlePlayClick();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [endpointOpen, handlePlayClick]);
 
   const activeChips =
     parameterMode === 'regions'
@@ -595,7 +715,88 @@ export default function App() {
             </button>
           </div>
           <div className="btn-group">
-            <button id="fit" className="btn" type="button" onClick={() => engineRef.current?.fitView()}>
+            <div className="endpoint-menu" ref={endpointMenuRef}>
+              <button
+                id="endpoints"
+                className="btn"
+                type="button"
+                aria-expanded={endpointOpen}
+                aria-controls="endpoint-panel"
+                data-tooltip="Set the endpoints of A and B numerically"
+                onClick={toggleEndpointPanel}
+              >
+                Endpoints
+                <span className={`chevron${endpointOpen ? ' open' : ''}`} aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+              {endpointOpen ? (
+                <div className="endpoint-dropdown" id="endpoint-panel">
+                  <form className="endpoint-form" onSubmit={handleEndpointSubmit}>
+                    {ENDPOINT_SECTIONS.map((section) => (
+                      <div className="endpoint-section" key={section.title}>
+                        <div className="endpoint-section-title">
+                          <i className={`swatch ${section.swatch}`}></i>
+                          {section.title}
+                        </div>
+                        {section.rows.map((row) => (
+                          <div className="endpoint-row" key={row.point}>
+                            <span className="endpoint-point">{row.point}</span>
+                            <label className="endpoint-field">
+                              <span>Re</span>
+                              <input
+                                type="number"
+                                step="any"
+                                value={endpointDraft[row.reKey]}
+                                aria-label={`${row.point} real part`}
+                                onChange={(e) => updateEndpointDraft(row.reKey, e.target.value)}
+                              />
+                            </label>
+                            <label className="endpoint-field">
+                              <span>Im</span>
+                              <input
+                                type="number"
+                                step="any"
+                                value={endpointDraft[row.imKey]}
+                                aria-label={`${row.point} imaginary part`}
+                                onChange={(e) => updateEndpointDraft(row.imKey, e.target.value)}
+                              />
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {endpointError ? (
+                      <p className="endpoint-error" role="alert">
+                        {endpointError}
+                      </p>
+                    ) : null}
+                    <div className="endpoint-actions">
+                      <button type="submit" className="btn btn-primary">
+                        Apply
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          setEndpointOpen(false);
+                          setEndpointError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              ) : null}
+            </div>
+            <button
+              id="fit"
+              className="btn"
+              type="button"
+              data-tooltip="Fit view to visible series (F)"
+              onClick={() => engineRef.current?.fitView()}
+            >
               Fit view
             </button>
             <button id="clear" className="btn btn-ghost" type="button" onClick={handleClear}>
@@ -627,6 +828,7 @@ export default function App() {
             type="button"
             aria-pressed={playing}
             disabled={!ready}
+            data-tooltip="Play or pause α (P)"
             onClick={handlePlayClick}
           >
             {playing ? 'Pause α' : 'Play α'}
@@ -680,7 +882,7 @@ export default function App() {
       <footer className="foot">
         Ringed dots mark the current α · Check an operation or click a readout chip to toggle it · Hover a series for
         its description · Drag segments or endpoints to adjust them · Drag empty space to pan · Scroll to zoom ·{' '}
-        <kbd>Esc</kbd> cancels a draw tool.
+        <kbd>F</kbd> fit view · <kbd>R</kbd> fit A/B · <kbd>P</kbd> play α · <kbd>Esc</kbd> cancels a draw tool.
       </footer>
       {tooltip ? (
         <div

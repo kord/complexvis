@@ -231,6 +231,42 @@ export class PlaneEngine {
     this.callbacks.onViewChange?.();
   }
 
+  resetViewToSegments() {
+    if (!this.viewInit || !this.W || !this.H) return;
+    const { A, B, W, H } = this;
+    const pts: Complex[] = [];
+    if (A) pts.push(A.p0, A.p1);
+    if (B) pts.push(B.p0, B.p1);
+    if (!pts.length) {
+      this.view = this.defaultView();
+      this.draw();
+      this.callbacks.onViewChange?.();
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of pts) {
+      if (p.re < minX) minX = p.re;
+      if (p.re > maxX) maxX = p.re;
+      if (p.im < minY) minY = p.im;
+      if (p.im > maxY) maxY = p.im;
+    }
+    const minSpan = 1.4;
+    const spanX = Math.max(maxX - minX, minSpan);
+    const spanY = Math.max(maxY - minY, minSpan);
+    const pad = Math.min(56, Math.min(W, H) * 0.13);
+    const availW = Math.max(60, W - pad * 2);
+    const availH = Math.max(60, H - pad * 2);
+    const scale = Math.min(availW / spanX, availH / spanY);
+    this.view.scale = Math.max(0.03, Math.min(4000, scale));
+    this.view.cx = (minX + maxX) / 2;
+    this.view.cy = (minY + maxY) / 2;
+    this.draw();
+    this.callbacks.onViewChange?.();
+  }
+
   clear() {
     this.A = null;
     this.B = null;

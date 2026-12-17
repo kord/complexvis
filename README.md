@@ -37,10 +37,12 @@ By default only the Sum and Product plots are enabled. Each operation has a sing
 
 - **Draw A / Draw B**: drag on the complex plane to draw or redraw a segment.
 - **Drag endpoints or whole segments**: adjust A(α) and B(α) directly.
+- **Endpoints**: open a dropdown to set A(0), A(1), B(0), and B(1) explicitly as real and imaginary numbers.
 - **Parameters**: switch between Curves (α = β), Both, and Regions (α, β independent).
 - **Pan / zoom**: drag empty space (or right-drag) to pan; scroll to zoom.
 - **Fit view**: reset the viewport to fit the visible curves and regions.
 - **α slider / Play α**: inspect or animate the corresponding pair of points.
+- **Keyboard shortcuts**: `F` fits the view to visible series, `R` resets the view to contain A and B entirely, `P` plays or pauses α, and `Esc` cancels a draw tool.
 - **Hover or focus series controls**: read a description of the operation and its rendering.
 - **Theme button**: switch between dark and light modes.
 
@@ -62,6 +64,7 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 - `src/series/`: one module per line or region series, plus shared helpers and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
 - `src/series/seriesSampling.test.ts`: sampling-quality regression tests that measure screen-space deviation and jagged-chord density across every line series, multiple segment configurations, and multiple viewport scales.
 - `src/parameterMode.ts`: the Curves / Both / Regions parameter-mode model and helpers for deriving the visible layer map.
+- `src/endpoints.ts`: numeric endpoint draft formatting/parsing for the Endpoints editor.
 - `src/App.tsx`: React UI, legend/readout controls, tooltips, animation, and localStorage persistence.
 - `src/theme.ts`: dark and light canvas palettes.
 - `src/index.css`: application styling, including light/dark theme overrides.
