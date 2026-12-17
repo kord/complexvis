@@ -640,7 +640,7 @@ export default function App() {
           )}
           <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
         </button>
-        <h1>Complex Geometry Visualizer</h1>
+        <h1>Visualizing Simple Operations on the Complex Plane</h1>
         <p className="sub">
           Explore complex operations on two segments, A(α) and B(α). Use <strong>Parameters</strong> to show pointwise
           curves (α = β), independent-parameter regions (α, β), or both.

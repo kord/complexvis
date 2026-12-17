@@ -1,4 +1,4 @@
-﻿# Complex Geometry Visualizer
+﻿# Visualizing Simple Operations on the Complex Plane
 
 An interactive complex-plane visualizer built with Vite, React, and TypeScript. It starts with two line segments, A(α) and B(α), parameterized by α from 0 to 1, then draws the curves and filled regions formed by combining corresponding and independent points on those segments.
 
@@ -29,7 +29,7 @@ Additional curve:
 
 The screenshot below shows a denser combination of enabled series:
 
-![Complex Geometry Visualizer screenshot](docs/images/complexvis-screenshot.png)
+![Visualizing Simple Operations on the Complex Plane screenshot](docs/images/complexvis-screenshot.png)
 
 By default only the Sum and Product plots are enabled. Each operation has a single checkbox, and the **Parameters** control switches between showing curves (α = β), regions (α, β independent), or both. Curve-only entries such as the reciprocal are hidden in Regions mode. The readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
 
