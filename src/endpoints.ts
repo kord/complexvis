@@ -71,3 +71,14 @@ export function parseEndpointDraft(draft: EndpointDraft): { A: Segment; B: Segme
     },
   };
 }
+
+export function serializeSegmentsForClipboard(A: Segment | null, B: Segment | null): string {
+  const copySegment = (segment: Segment | null) =>
+    segment
+      ? {
+          p0: { re: segment.p0.re, im: segment.p0.im },
+          p1: { re: segment.p1.re, im: segment.p1.im },
+        }
+      : null;
+  return JSON.stringify({ A: copySegment(A), B: copySegment(B) }, null, 2);
+}

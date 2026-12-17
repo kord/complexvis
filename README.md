@@ -37,7 +37,7 @@ By default only the Sum and Product plots are enabled. Each operation has a sing
 
 - **Draw A / Draw B**: drag on the complex plane to draw or redraw a segment.
 - **Drag endpoints or whole segments**: adjust A(α) and B(α) directly.
-- **Endpoints**: open a dropdown to set A(0), A(1), B(0), and B(1) explicitly as real and imaginary numbers.
+- **Endpoints**: open a dropdown to set A(0), A(1), B(0), and B(1) explicitly as real and imaginary numbers. The **Copy A/B values** button copies the exact segment coordinates as JSON for bug reports.
 - **Parameters**: switch between Curves (α = β), Both, and Regions (α, β independent).
 - **Pan / zoom**: drag empty space (or right-drag) to pan; scroll to zoom.
 - **Fit view**: reset the viewport to fit the visible curves and regions.

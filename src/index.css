@@ -582,8 +582,15 @@
   }
   .endpoint-actions {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+  }
+  .endpoint-action-buttons {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
   }
 
   :root[data-theme="light"] {

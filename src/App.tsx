@@ -7,7 +7,7 @@ import type { DrawMode, LayerKey, View, VisibleMap } from './plane';
 import { EXTRA_LINES, LINE_SERIES, SERIES_GROUPS } from './series';
 import { PARAMETER_MODE_OPTIONS, applyParameterMode, normalizeVisiblePairs } from './parameterMode';
 import type { ParameterMode } from './parameterMode';
-import { endpointDraftFromSegments, parseEndpointDraft } from './endpoints';
+import { endpointDraftFromSegments, parseEndpointDraft, serializeSegmentsForClipboard } from './endpoints';
 import type { EndpointDraft } from './endpoints';
 import type { Theme } from './theme';
 
@@ -228,8 +228,10 @@ export default function App() {
     endpointDraftFromSegments(INITIAL_STATE.A, INITIAL_STATE.B),
   );
   const [endpointError, setEndpointError] = useState<string | null>(null);
+  const [endpointCopyState, setEndpointCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [tooltip, setTooltip] = useState<{ text: string; left: number; top: number; below: boolean } | null>(null);
   const endpointMenuRef = useRef<HTMLDivElement>(null);
+  const endpointCopyTimerRef = useRef<number | null>(null);
   const alphaRef = useRef(alpha);
   const dirRef = useRef(1);
   const visibleRef = useRef(visible);
@@ -480,11 +482,48 @@ export default function App() {
     if (endpointOpen) {
       setEndpointOpen(false);
       setEndpointError(null);
+      setEndpointCopyState('idle');
       return;
     }
     setEndpointDraft(endpointDraftFromSegments(segmentsRef.current.A, segmentsRef.current.B));
     setEndpointError(null);
+    setEndpointCopyState('idle');
     setEndpointOpen(true);
+  };
+
+  const handleCopySegments = async () => {
+    const text = serializeSegmentsForClipboard(segmentsRef.current.A, segmentsRef.current.B);
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.left = '-9999px';
+        area.style.top = '0';
+        document.body.appendChild(area);
+        area.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(area);
+      } catch {
+        copied = false;
+      }
+    }
+    setEndpointCopyState(copied ? 'copied' : 'failed');
+    if (endpointCopyTimerRef.current !== null) window.clearTimeout(endpointCopyTimerRef.current);
+    endpointCopyTimerRef.current = window.setTimeout(() => {
+      endpointCopyTimerRef.current = null;
+      setEndpointCopyState('idle');
+    }, 1600);
   };
 
   const updateEndpointDraft = (key: keyof EndpointDraft, value: string) => {
@@ -516,6 +555,13 @@ export default function App() {
     setTooltip(null);
     setParameterMode(mode);
   };
+
+  useEffect(
+    () => () => {
+      if (endpointCopyTimerRef.current !== null) window.clearTimeout(endpointCopyTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!endpointOpen) return;
@@ -772,19 +818,35 @@ export default function App() {
                       </p>
                     ) : null}
                     <div className="endpoint-actions">
-                      <button type="submit" className="btn btn-primary">
-                        Apply
-                      </button>
                       <button
                         type="button"
                         className="btn btn-ghost"
-                        onClick={() => {
-                          setEndpointOpen(false);
-                          setEndpointError(null);
-                        }}
+                        disabled={!A && !B}
+                        data-tooltip="Copy exact A and B endpoint values as JSON for a bug report"
+                        onClick={handleCopySegments}
                       >
-                        Cancel
+                        {endpointCopyState === 'copied'
+                          ? 'Copied!'
+                          : endpointCopyState === 'failed'
+                            ? 'Copy failed'
+                            : 'Copy A/B values'}
                       </button>
+                      <div className="endpoint-action-buttons">
+                        <button type="submit" className="btn btn-primary">
+                          Apply
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setEndpointOpen(false);
+                            setEndpointError(null);
+                            setEndpointCopyState('idle');
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </form>
                 </div>

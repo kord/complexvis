@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { endpointDraftFromSegments, formatEndpointNumber, parseEndpointDraft } from './endpoints';
+import {
+  endpointDraftFromSegments,
+  formatEndpointNumber,
+  parseEndpointDraft,
+  serializeSegmentsForClipboard,
+} from './endpoints';
 
 describe('endpoint numeric editing', () => {
   it('formats values without floating point noise', () => {
@@ -24,5 +29,12 @@ describe('endpoint numeric editing', () => {
     expect(parseEndpointDraft({ ...draft, a0Re: '' })).toBeNull();
     expect(parseEndpointDraft({ ...draft, a0Im: 'abc' })).toBeNull();
     expect(parseEndpointDraft({ ...draft, b1Im: 'Infinity' })).toBeNull();
+  });
+
+  it('serializes A and B endpoint values for copying', () => {
+    const A = { p0: { re: -1.25, im: 0.5 }, p1: { re: 2, im: -3.75 } };
+    const B = { p0: { re: 0.125, im: 4 }, p1: { re: -5.5, im: -0.25 } };
+    expect(JSON.parse(serializeSegmentsForClipboard(A, B))).toEqual({ A, B });
+    expect(JSON.parse(serializeSegmentsForClipboard(null, B))).toEqual({ A: null, B });
   });
 });
