@@ -19,6 +19,73 @@ export function isSimpleQuad(p: { x: number; y: number }[]): boolean {
   return !intersects(p[0], p[1], p[2], p[3]) && !intersects(p[1], p[2], p[3], p[0]);
 }
 
+export function isSimplePolygon(points: { x: number; y: number }[]): boolean {
+  const n = points.length;
+  if (n < 3) return false;
+  const cross = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) =>
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const intersects = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    c: { x: number; y: number },
+    d: { x: number; y: number },
+  ) => {
+    const minABx = Math.min(a.x, b.x);
+    const maxABx = Math.max(a.x, b.x);
+    const minABy = Math.min(a.y, b.y);
+    const maxABy = Math.max(a.y, b.y);
+    const minCDx = Math.min(c.x, d.x);
+    const maxCDx = Math.max(c.x, d.x);
+    const minCDy = Math.min(c.y, d.y);
+    const maxCDy = Math.max(c.y, d.y);
+    if (maxABx < minCDx || maxCDx < minABx || maxABy < minCDy || maxCDy < minABy) return false;
+    const d1 = cross(a, b, c);
+    const d2 = cross(a, b, d);
+    const d3 = cross(c, d, a);
+    const d4 = cross(c, d, b);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+      return true;
+    }
+    const onSegment = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) =>
+      Math.min(p.x, q.x) - 1e-9 <= r.x &&
+      r.x <= Math.max(p.x, q.x) + 1e-9 &&
+      Math.min(p.y, q.y) - 1e-9 <= r.y &&
+      r.y <= Math.max(p.y, q.y) + 1e-9;
+    if (Math.abs(d1) <= 1e-9 && onSegment(a, b, c)) return true;
+    if (Math.abs(d2) <= 1e-9 && onSegment(a, b, d)) return true;
+    if (Math.abs(d3) <= 1e-9 && onSegment(c, d, a)) return true;
+    if (Math.abs(d4) <= 1e-9 && onSegment(c, d, b)) return true;
+    return false;
+  };
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    for (let j = i + 1; j < n; j++) {
+      if (j === i || (j + 1) % n === i || j === (i + 1) % n) continue;
+      const c = points[j];
+      const d = points[(j + 1) % n];
+      if (intersects(a, b, c, d)) return false;
+    }
+  }
+  return true;
+}
+
+export function quadContainsOrigin(corners: Complex[]): boolean {
+  if (corners.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const a = corners[i];
+    const b = corners[j];
+    if (
+      a.im > 0 !== b.im > 0 &&
+      0 < ((b.re - a.re) * -a.im) / (b.im - a.im) + a.re
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 export function productMapHasFold(A: Segment, bSeg: Segment): boolean {
   const da = sub(A.p1, A.p0);
   const db = sub(bSeg.p1, bSeg.p0);

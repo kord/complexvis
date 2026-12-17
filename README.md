@@ -53,7 +53,7 @@ Segment positions, display toggles, parameter mode, α, draw mode, view transfor
 The visualizer favors clean curves and regions without recomputing unnecessarily:
 
 - Curves use adaptive sampling so regions with large derivatives or discontinuities are sampled more finely, with the sampling density tied to the viewport.
-- Regions are computed using analytic boundaries and fills where practical, with adaptive subdivision as a fallback for difficult branches and folds.
+- Regions are computed using analytic boundaries and fills where practical, with adaptive subdivision as a fallback for difficult branches and folds. Adaptive fallback regions refine independently along each parameter direction, so steep mappings, poles, and branch cuts avoid long sliver polygons. Exp/exp-product regions fall back to adaptive sampling when wrapping or folds make a single boundary path invalid. Principal Log and Log-sum regions additionally split branch-cut cells along the cut and cull off-screen cells, so rapid near-zero cusps stay smooth without excessive subdivision.
 - Curve and region results are cached, with a padded region bitmap allowing efficient panning. Zoom and pan trigger a deferred settle rebuild rather than rebuilding the scene on every pointer event.
 - Series that are not currently visible are not rendered or evaluated for display.
 
@@ -61,8 +61,10 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 
 - `src/complex.ts`: complex arithmetic, branch handling, formatting, and adaptive curve sampling.
 - `src/plane.ts`: canvas renderer, view transform, pointer interactions, curve/region caching, and deferred rebuild logic.
-- `src/series/`: one module per line or region series, plus shared helpers and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
+- `src/series/`: one module per line or region series, plus shared helpers, the adaptive region fallback grid, and the series registry. Each entry implements the uniform `LineSeriesEntry` or `RegionSeriesEntry` interface.
+- `src/series/adaptiveRegion.ts`: shared directional adaptive grid used by region fallbacks.
 - `src/series/seriesSampling.test.ts`: sampling-quality regression tests that measure screen-space deviation and jagged-chord density across every line series, multiple segment configurations, and multiple viewport scales.
+- `src/series/regionSampling.test.ts`: region regression tests for the adaptive edge budget and image coverage across all region series, including pole, branch, fold, and exponential-wrap configurations.
 - `src/parameterMode.ts`: the Curves / Both / Regions parameter-mode model and helpers for deriving the visible layer map.
 - `src/endpoints.ts`: numeric endpoint draft formatting/parsing for the Endpoints editor.
 - `src/App.tsx`: React UI, legend/readout controls, tooltips, animation, and localStorage persistence.
@@ -88,6 +90,6 @@ npm run preview
 - `npm run dev` starts the Vite development server.
 - `npm run build` type-checks with TypeScript and builds the production bundle.
 - `npm run lint` runs Oxlint.
-- `npm test` runs the Vitest suite, including curve-sampling quality checks across all line series, segment configurations, and viewport scales.
+- `npm test` runs the Vitest suite, including curve-sampling quality checks across all line series, segment configurations, and viewport scales, plus region adaptive-geometry and coverage checks.
 - `npm run preview` serves the production build locally.
 - `npm run deploy` builds and deploys through Firebase (`firebase.json` / `.firebaserc` must be configured for the target project).

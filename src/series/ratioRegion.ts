@@ -1,5 +1,6 @@
 import { add, crossRatio, crossesOriginSegment, lerp } from '../complex';
 import type { Complex } from '../complex';
+import { quadContainsOrigin } from './helpers';
 import { ADAPTIVE_REGION_N, REGION_MAGNITUDE_LIMIT } from './types';
 import type { RegionSeriesEntry } from './types';
 
@@ -29,7 +30,8 @@ const ratioRegion: RegionSeriesEntry = {
           crossesOriginSegment(s00, s10) ||
           crossesOriginSegment(s10, s11) ||
           crossesOriginSegment(s11, s01) ||
-          crossesOriginSegment(s01, s00)
+          crossesOriginSegment(s01, s00) ||
+          quadContainsOrigin([s00, s10, s11, s01])
         );
       },
     );

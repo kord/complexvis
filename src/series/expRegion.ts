@@ -1,5 +1,6 @@
 import { add, cexp, lerp } from '../complex';
 import type { Complex } from '../complex';
+import { isSimplePolygon } from './helpers';
 import { ADAPTIVE_REGION_N, REGION_MAGNITUDE_LIMIT } from './types';
 import type { RegionSeriesEntry } from './types';
 
@@ -21,16 +22,21 @@ const expRegion: RegionSeriesEntry = {
       [A.p1, B.p1, A.p0, B.p1],
       [A.p0, B.p1, A.p0, B.p0],
     ];
-    const path = ctx.sampleBoundaryPath(
-      edges.map(([a0, b0, a1, b1]) => ({
-        rawAt: (t: number) => add(lerp(a0, a1, t), lerp(b0, b1, t)),
-        valueAt: (raw: Complex) => cexp(raw),
-      })),
-      ctx.tolerance,
-    );
-    if (path && ctx.addScreenPath(c, path)) {
-      c.fill();
-      return;
+    const corners = [add(A.p0, B.p0), add(A.p1, B.p0), add(A.p1, B.p1), add(A.p0, B.p1)];
+    const minIm = Math.min(...corners.map((p) => p.im));
+    const maxIm = Math.max(...corners.map((p) => p.im));
+    if (maxIm - minIm < 2 * Math.PI - 1e-9) {
+      const path = ctx.sampleBoundaryPath(
+        edges.map(([a0, b0, a1, b1]) => ({
+          rawAt: (t: number) => add(lerp(a0, a1, t), lerp(b0, b1, t)),
+          valueAt: (raw: Complex) => cexp(raw),
+        })),
+        ctx.tolerance,
+      );
+      if (path && isSimplePolygon(path) && ctx.addScreenPath(c, path)) {
+        c.fill();
+        return;
+      }
     }
     ctx.drawAdaptiveRegion(c, ADAPTIVE_REGION_N, (a, b) => cexp(add(a, b)));
   },

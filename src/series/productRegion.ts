@@ -1,7 +1,6 @@
-import { lerp, mul } from '../complex';
-import type { Complex } from '../complex';
+import { mul } from '../complex';
 import { isSimpleQuad, productMapHasFold } from './helpers';
-import { PRODUCT_REGION_N, REGION_BATCH } from './types';
+import { ADAPTIVE_REGION_N } from './types';
 import type { RegionSeriesEntry } from './types';
 
 const productRegion: RegionSeriesEntry = {
@@ -24,32 +23,7 @@ const productRegion: RegionSeriesEntry = {
       if (ctx.addScreenPolygon(c, screenCorners)) c.fill();
       return;
     }
-    const N = PRODUCT_REGION_N;
-    const as: Complex[] = new Array(N + 1);
-    const bs: Complex[] = new Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      as[i] = lerp(A.p0, A.p1, t);
-      bs[i] = lerp(B.p0, B.p1, t);
-    }
-    let pending = 0;
-    c.beginPath();
-    for (let i = 0; i < N; i++) {
-      for (let j = 0; j < N; j++) {
-        const added = ctx.addScreenPolygon(c, [
-          ctx.toScreen(mul(as[i], bs[j])),
-          ctx.toScreen(mul(as[i + 1], bs[j])),
-          ctx.toScreen(mul(as[i + 1], bs[j + 1])),
-          ctx.toScreen(mul(as[i], bs[j + 1])),
-        ]);
-        if (added && ++pending >= REGION_BATCH) {
-          c.fill();
-          c.beginPath();
-          pending = 0;
-        }
-      }
-    }
-    if (pending > 0) c.fill();
+    ctx.drawAdaptiveRegion(c, ADAPTIVE_REGION_N, mul);
   },
   fitPoints: (ctx) => {
     const { A, B } = ctx;

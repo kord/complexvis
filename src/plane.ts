@@ -1,17 +1,14 @@
 ﻿import { lerp, sampleAdaptiveCurve } from './complex';
 import type { Complex, SegName, Segment } from './complex';
 import {
-  ADAPTIVE_MAX_DEVIATION_PX,
-  ADAPTIVE_MAX_EDGE_PX,
-  ADAPTIVE_MAX_DEPTH,
   CURVE_TOLERANCE_PX,
   DEFAULT_VISIBLE,
   LINE_SERIES,
   REGION_ALPHA,
   REGION_BATCH,
-  REGION_MAGNITUDE_LIMIT,
   REGION_SERIES,
 } from './series';
+import { paintAdaptiveRegionGrid } from './series/adaptiveRegion';
 import type {
   LayerKey,
   LineSampleContext,
@@ -709,22 +706,14 @@ export class PlaneEngine {
     const segA = domainA ?? this.A;
     const segB = domainB ?? this.B;
     if (!segA || !segB) return;
-    const maxDepth = ADAPTIVE_MAX_DEPTH;
     let pending = 0;
     c.beginPath();
-
-    const midpoint = (p: Complex, q: Complex): Complex => ({
-      re: (p.re + q.re) / 2,
-      im: (p.im + q.im) / 2,
-    });
-    const dist = (p: { x: number; y: number }, q: { x: number; y: number }) =>
-      Math.hypot(p.x - q.x, p.y - q.y);
-    const evalScreen = (a: Complex, b: Complex) => {
-      const v = evalFn(a, b);
-      if (!v || Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) return null;
-      return this.toScreen(v);
-    };
-    const addQuad = (s00: { x: number; y: number }, s10: { x: number; y: number }, s11: { x: number; y: number }, s01: { x: number; y: number }) => {
+    const addQuad = (
+      s00: { x: number; y: number },
+      s10: { x: number; y: number },
+      s11: { x: number; y: number },
+      s01: { x: number; y: number },
+    ) => {
       const added = this.addScreenPolygon(c, [s00, s10, s11, s01]);
       if (added && ++pending >= REGION_BATCH) {
         c.fill();
@@ -732,79 +721,17 @@ export class PlaneEngine {
         pending = 0;
       }
     };
-
-    function addCell(a0: Complex, b0: Complex, a1: Complex, b1: Complex, depth: number) {
-      if (hasJump && hasJump(a0, b0, a1, b1)) {
-        if (depth >= maxDepth) return;
-        subdivide(a0, b0, a1, b1, depth);
-        return;
-      }
-      const s00 = evalScreen(a0, b0);
-      const s10 = evalScreen(a1, b0);
-      const s11 = evalScreen(a1, b1);
-      const s01 = evalScreen(a0, b1);
-      if (!s00 || !s10 || !s11 || !s01) {
-        if (depth >= maxDepth) return;
-        subdivide(a0, b0, a1, b1, depth);
-        return;
-      }
-      if (depth < maxDepth) {
-        const ma = midpoint(a0, a1);
-        const mb = midpoint(b0, b1);
-        const m0 = evalScreen(ma, b0);
-        const m1 = evalScreen(a1, mb);
-        const m2 = evalScreen(ma, b1);
-        const m3 = evalScreen(a0, mb);
-        let needSubdivide = !m0 || !m1 || !m2 || !m3;
-        if (!needSubdivide) {
-          const corners = [s00, s10, s11, s01];
-          for (let k = 0; k < 4; k++) {
-            if (dist(corners[k], corners[(k + 1) % 4]) > ADAPTIVE_MAX_EDGE_PX) {
-              needSubdivide = true;
-              break;
-            }
-          }
-        }
-        if (!needSubdivide && m0 && m1 && m2 && m3) {
-          const mids = [m0, m1, m2, m3];
-          const corners = [s00, s10, s11, s01];
-          for (let k = 0; k < 4; k++) {
-            const p = corners[k];
-            const q = corners[(k + 1) % 4];
-            const chordMid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-            if (dist(mids[k], chordMid) > ADAPTIVE_MAX_DEVIATION_PX) {
-              needSubdivide = true;
-              break;
-            }
-          }
-        }
-        if (needSubdivide) {
-          subdivide(a0, b0, a1, b1, depth);
-          return;
-        }
-      }
-      addQuad(s00, s10, s11, s01);
-    };
-
-    function subdivide(a0: Complex, b0: Complex, a1: Complex, b1: Complex, depth: number) {
-      const ma = midpoint(a0, a1);
-      const mb = midpoint(b0, b1);
-      const next = depth + 1;
-      addCell(a0, b0, ma, mb, next);
-      addCell(ma, b0, a1, mb, next);
-      addCell(a0, mb, ma, b1, next);
-      addCell(ma, mb, a1, b1, next);
-    }
-
-    for (let i = 0; i < N; i++) {
-      const a0 = lerp(segA.p0, segA.p1, i / N);
-      const a1 = lerp(segA.p0, segA.p1, (i + 1) / N);
-      for (let j = 0; j < N; j++) {
-        const b0 = lerp(segB.p0, segB.p1, j / N);
-        const b1 = lerp(segB.p0, segB.p1, (j + 1) / N);
-        addCell(a0, b0, a1, b1, 0);
-      }
-    }
+    paintAdaptiveRegionGrid({
+      N,
+      segA,
+      segB,
+      evalFn,
+      toScreen: (p) => this.toScreen(p),
+      addQuad,
+      hasJump,
+      width: this.W,
+      height: this.H,
+    });
     if (pending > 0) c.fill();
   }
 

@@ -10,6 +10,11 @@ import {
 } from './types';
 import type { LineSampleContext, RegionContext } from './types';
 
+const LOG_ADAPTIVE_MAX_DEPTH = 16;
+const LOG_CUT_MIN_DEPTH = 10;
+const LOG_NULL_MAX_DEPTH = ADAPTIVE_MAX_DEPTH;
+const LOG_CULL_MARGIN = 1;
+
 interface UvPoint {
   u: number;
   v: number;
@@ -23,7 +28,7 @@ export function paintPrincipalLogRegion(
 ) {
   const { A, B } = ctx;
   if (!A || !B) return;
-  const maxDepth = ADAPTIVE_MAX_DEPTH;
+  const maxDepth = LOG_ADAPTIVE_MAX_DEPTH;
   let pending = 0;
   c.beginPath();
 
@@ -34,8 +39,8 @@ export function paintPrincipalLogRegion(
   const dist = (p: { x: number; y: number }, q: { x: number; y: number }) =>
     Math.hypot(p.x - q.x, p.y - q.y);
   const evalWorld = (a: Complex, b: Complex) => clog(combine(a, b));
-  const evalScreen = (a: Complex, b: Complex) => {
-    const v = evalWorld(a, b);
+  const screenFromZ = (z: Complex) => {
+    const v = clog(z);
     if (!v || Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) return null;
     return ctx.toScreen(v);
   };
@@ -57,18 +62,11 @@ export function paintPrincipalLogRegion(
       flushIfNeeded();
     }
   };
-  const hasJump = (a0: Complex, b0: Complex, a1: Complex, b1: Complex) => {
-    const z00 = combine(a0, b0);
-    const z10 = combine(a1, b0);
-    const z11 = combine(a1, b1);
-    const z01 = combine(a0, b1);
-    return (
-      crossesBranchCut(z00, z10) ||
-      crossesBranchCut(z10, z11) ||
-      crossesBranchCut(z11, z01) ||
-      crossesBranchCut(z01, z00)
-    );
-  };
+  const cellHasJump = (z00: Complex, z10: Complex, z11: Complex, z01: Complex) =>
+    crossesBranchCut(z00, z10) ||
+    crossesBranchCut(z10, z11) ||
+    crossesBranchCut(z11, z01) ||
+    crossesBranchCut(z01, z00);
 
   const addMappedPolygon = (poly: UvPoint[], a0: Complex, b0: Complex, a1: Complex, b1: Complex) => {
     let imSign = 0;
@@ -177,50 +175,100 @@ export function paintPrincipalLogRegion(
   };
 
   function addCell(a0: Complex, b0: Complex, a1: Complex, b1: Complex, depth: number) {
-    if (hasJump(a0, b0, a1, b1)) {
-      if (depth < maxDepth) subdivide(a0, b0, a1, b1, depth);
-      else splitCutCell(a0, b0, a1, b1);
+    const z00 = combine(a0, b0);
+    const z10 = combine(a1, b0);
+    const z11 = combine(a1, b1);
+    const z01 = combine(a0, b1);
+    const s00 = screenFromZ(z00);
+    const s10 = screenFromZ(z10);
+    const s11 = screenFromZ(z11);
+    const s01 = screenFromZ(z01);
+    // For the sum/product maps, Re(log|z|) is maximized at a cell corner, so
+    // if every corner is already left of the layer the whole cell is off-screen.
+    if (
+      s00 &&
+      s10 &&
+      s11 &&
+      s01 &&
+      Math.max(s00.x, s10.x, s11.x, s01.x) < -LOG_CULL_MARGIN
+    ) {
       return;
     }
-    const s00 = evalScreen(a0, b0);
-    const s10 = evalScreen(a1, b0);
-    const s11 = evalScreen(a1, b1);
-    const s01 = evalScreen(a0, b1);
     if (!s00 || !s10 || !s11 || !s01) {
-      if (depth < maxDepth) subdivide(a0, b0, a1, b1, depth);
+      if (depth < LOG_NULL_MAX_DEPTH) subdivide(a0, b0, a1, b1, depth);
+      return;
+    }
+    if (cellHasJump(z00, z10, z11, z01)) {
+      if (depth < maxDepth) {
+        const xNeedA =
+          Math.abs(s00.x - s10.x) > ADAPTIVE_MAX_EDGE_PX ||
+          Math.abs(s01.x - s11.x) > ADAPTIVE_MAX_EDGE_PX;
+        const xNeedB =
+          Math.abs(s00.x - s01.x) > ADAPTIVE_MAX_EDGE_PX ||
+          Math.abs(s10.x - s11.x) > ADAPTIVE_MAX_EDGE_PX;
+        const next = depth + 1;
+        if (xNeedA || xNeedB) {
+          const ma = midpoint(a0, a1);
+          const mb = midpoint(b0, b1);
+          if (xNeedA && xNeedB) {
+            subdivide(a0, b0, a1, b1, depth);
+          } else if (xNeedA) {
+            addCell(a0, b0, ma, b1, next);
+            addCell(ma, b0, a1, b1, next);
+          } else {
+            addCell(a0, b0, a1, mb, next);
+            addCell(a0, mb, a1, b1, next);
+          }
+          return;
+        }
+        if (depth < LOG_CUT_MIN_DEPTH) {
+          subdivide(a0, b0, a1, b1, depth);
+          return;
+        }
+      }
+      splitCutCell(a0, b0, a1, b1);
       return;
     }
     if (depth < maxDepth) {
       const ma = midpoint(a0, a1);
       const mb = midpoint(b0, b1);
-      const m0 = evalScreen(ma, b0);
-      const m1 = evalScreen(a1, mb);
-      const m2 = evalScreen(ma, b1);
-      const m3 = evalScreen(a0, mb);
-      let needSubdivide = !m0 || !m1 || !m2 || !m3;
-      const corners = [s00, s10, s11, s01];
-      if (!needSubdivide) {
-        for (let k = 0; k < 4; k++) {
-          if (dist(corners[k], corners[(k + 1) % 4]) > ADAPTIVE_MAX_EDGE_PX) {
-            needSubdivide = true;
-            break;
-          }
+      const m0 = screenFromZ(combine(ma, b0));
+      const m1 = screenFromZ(combine(a1, mb));
+      const m2 = screenFromZ(combine(ma, b1));
+      const m3 = screenFromZ(combine(a0, mb));
+      let needA = !m0 || !m2;
+      let needB = !m1 || !m3;
+      if (!needA && m0 && m2) {
+        if (
+          dist(s00, s10) > ADAPTIVE_MAX_EDGE_PX ||
+          dist(s01, s11) > ADAPTIVE_MAX_EDGE_PX ||
+          dist(m0, { x: (s00.x + s10.x) / 2, y: (s00.y + s10.y) / 2 }) > ADAPTIVE_MAX_DEVIATION_PX ||
+          dist(m2, { x: (s01.x + s11.x) / 2, y: (s01.y + s11.y) / 2 }) > ADAPTIVE_MAX_DEVIATION_PX
+        ) {
+          needA = true;
         }
       }
-      if (!needSubdivide && m0 && m1 && m2 && m3) {
-        const mids = [m0, m1, m2, m3];
-        for (let k = 0; k < 4; k++) {
-          const p = corners[k];
-          const q = corners[(k + 1) % 4];
-          const chordMid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-          if (dist(mids[k], chordMid) > ADAPTIVE_MAX_DEVIATION_PX) {
-            needSubdivide = true;
-            break;
-          }
+      if (!needB && m1 && m3) {
+        if (
+          dist(s00, s01) > ADAPTIVE_MAX_EDGE_PX ||
+          dist(s10, s11) > ADAPTIVE_MAX_EDGE_PX ||
+          dist(m1, { x: (s10.x + s11.x) / 2, y: (s10.y + s11.y) / 2 }) > ADAPTIVE_MAX_DEVIATION_PX ||
+          dist(m3, { x: (s00.x + s01.x) / 2, y: (s00.y + s01.y) / 2 }) > ADAPTIVE_MAX_DEVIATION_PX
+        ) {
+          needB = true;
         }
       }
-      if (needSubdivide) {
-        subdivide(a0, b0, a1, b1, depth);
+      if (needA || needB) {
+        const next = depth + 1;
+        if (needA && needB) {
+          subdivide(a0, b0, a1, b1, depth);
+        } else if (needA) {
+          addCell(a0, b0, ma, b1, next);
+          addCell(ma, b0, a1, b1, next);
+        } else {
+          addCell(a0, b0, a1, mb, next);
+          addCell(a0, mb, a1, b1, next);
+        }
         return;
       }
     }

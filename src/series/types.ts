@@ -62,7 +62,6 @@ export const DEFAULT_VISIBLE: VisibleMap = {
 };
 
 export const REGION_ALPHA = 0.16;
-export const PRODUCT_REGION_N = 48;
 export const ADAPTIVE_REGION_N = 32;
 export const ADAPTIVE_MAX_DEPTH = 5;
 export const ADAPTIVE_MAX_EDGE_PX = 28;
