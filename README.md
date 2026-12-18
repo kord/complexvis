@@ -1,47 +1,47 @@
 ﻿# Visualizing Simple Operations on the Complex Plane
 
-An interactive complex-plane visualizer built with Vite, React, and TypeScript. It starts with two line segments, A(α) and B(α), parameterized by α from 0 to 1, then draws the curves and filled regions formed by combining corresponding and independent points on those segments.
+An interactive complex-plane visualizer built with Vite, React, and TypeScript. It starts with two line segments parameterized independently: A(α) = A(0) + α(A(1) − A(0)) and B(β) = B(0) + β(B(1) − B(0)), with α and β each ranging from 0 to 1. For an operation f, letting α and β vary independently sweeps out the shaded region f(A(α), B(β)); restricting to the diagonal α = β draws the pointwise curve f(A(α), B(α)).
 
-![Sum, product, and quotient line and region plots](docs/images/complexvis-quotient.png)
+![Sum and product curves and regions](docs/images/complexvis-simple.png)
 
 ## What it shows
 
-For the current α, the plot displays points A(α) and B(α) together with the values of several complex operations. When α and β vary independently along the two segments, the corresponding operation also defines a shaded region in the complex plane.
+The plot shows the two independent segments A(α) and B(β) in the complex plane. At the current slider value, ringed dots mark the diagonal slice β = α, where A(α) and B(α) are evaluated together; the same value drives the pointwise curves and operation readouts. When α and β vary independently, the operation instead fills a shaded region.
 
-Line/region pairs:
-
-- **Sum**: A(α) + B(α), region A(α) + B(β)
-- **Product**: A(α) · B(α), region A(α) · B(β)
-- **Difference**: A(α) − B(α), region A(α) − B(β)
-- **Quotient**: A(α) / B(α), region A(α) / B(β)
-- **Power A^B**: A(α)^B(α), region A(α)^B(β)
-- **Power B^A**: B(α)^A(α), region B(β)^A(α)
-- **Exp**: exp(A(α) + B(α)), region exp(A(α) + B(β))
-- **Log**: Log(A(α) · B(α)), region Log(A(α) · B(β))
-- **Dot/cross product**: A(α) · conj(B(α)), region A(α) · conj(B(β))
-- **Ratio**: (A(α) − B(α)) / (A(α) + B(α)), region (A(α) − B(β)) / (A(α) + B(β))
-- **Log sum**: Log(A(α) + B(α)), region Log(A(α) + B(β))
-- **Exp product**: exp(A(α) · B(α)), region exp(A(α) · B(β))
+| Operation | Region (α, β independent) | Curve (α = β) |
+| --- | --- | --- |
+| **Sum** | A(α) + B(β) | A(α) + B(α) |
+| **Product** | A(α) · B(β) | A(α) · B(α) |
+| **Difference** | A(α) − B(β) | A(α) − B(α) |
+| **Quotient** | A(α) / B(β) | A(α) / B(α) |
+| **Power A^B** | A(α)^B(β) | A(α)^B(α) |
+| **Power B^A** | B(β)^A(α) | B(α)^A(α) |
+| **Exp** | exp(A(α) + B(β)) | exp(A(α) + B(α)) |
+| **Log** | Log(A(α) · B(β)) | Log(A(α) · B(α)) |
+| **Dot/cross product** | A(α) · conj(B(β)) | A(α) · conj(B(α)) |
+| **Ratio** | (A(α) − B(β)) / (A(α) + B(β)) | (A(α) − B(α)) / (A(α) + B(α)) |
+| **Log sum** | Log(A(α) + B(β)) | Log(A(α) + B(α)) |
+| **Exp product** | exp(A(α) · B(β)) | exp(A(α) · B(α)) |
 
 Additional curve:
 
-- **Reciprocal** 1 / A(α)
+- **Reciprocal** 1 / A(α) — depends only on A, so it has a curve but no α/β region.
 
 The screenshot below shows a denser combination of enabled series:
 
-![Visualizing Simple Operations on the Complex Plane screenshot](docs/images/complexvis-screenshot.png)
+![Dense combination of curves and regions](docs/images/complexvis-dense.png)
 
-By default only the Sum and Product plots are enabled. Each operation has a single checkbox, and the **Parameters** control switches between showing curves (α = β), regions (α, β independent), or both. Curve-only entries such as the reciprocal are hidden in Regions mode. The readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
+By default only the Sum and Product plots are enabled. Each operation has a single checkbox, and the **Parameters** control switches between showing pointwise curves (α = β), independent-parameter regions (α, β), or both. Curve-only entries such as the reciprocal are hidden in Regions mode. The readout chips at the bottom show the current numerical value for each operation and also toggle visibility.
 
 ## Controls
 
 - **Draw A / Draw B**: drag on the complex plane to draw or redraw a segment.
-- **Drag endpoints or whole segments**: adjust A(α) and B(α) directly.
+- **Drag endpoints or whole segments**: adjust A(α) and B(β) directly.
 - **Endpoints**: open a dropdown to set A(0), A(1), B(0), and B(1) explicitly as real and imaginary numbers. The **Copy A/B values** button copies the exact segment coordinates as JSON for bug reports.
 - **Parameters**: switch between Curves (α = β), Both, and Regions (α, β independent).
 - **Pan / zoom**: drag empty space (or right-drag) to pan; scroll to zoom.
 - **Fit view**: reset the viewport to fit the visible curves and regions.
-- **α slider / Play α**: inspect or animate the corresponding pair of points.
+- **α slider / Play α**: move or animate the diagonal slice β = α, updating the ringed points A(α), B(α) and the curve and readout values.
 - **Keyboard shortcuts**: `F` fits the view to visible series, `R` resets the view to contain A and B entirely, `P` plays or pauses α, and `Esc` cancels a draw tool.
 - **Hover or focus series controls**: read a description of the operation and its rendering.
 - **Theme button**: switch between dark and light modes.
@@ -71,8 +71,8 @@ The visualizer favors clean curves and regions without recomputing unnecessarily
 - `src/theme.ts`: dark and light canvas palettes.
 - `src/index.css`: application styling, including light/dark theme overrides.
 - `public/favicon.svg`: custom complex-plane favicon.
-- `docs/images/complexvis-quotient.png`: screenshot showing the simpler sum, product, and quotient plots.
-- `docs/images/complexvis-screenshot.png`: screenshot showing a denser combination of series.
+- `docs/images/complexvis-simple.png`: screenshot showing the simpler Sum and Product curves and regions.
+- `docs/images/complexvis-dense.png`: screenshot showing a denser combination of series.
 
 ## Development
 
