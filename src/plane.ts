@@ -148,7 +148,9 @@ export class PlaneEngine {
 
   setAlpha(alpha: number) {
     this.alpha = alpha;
-    this.draw();
+    // Alpha animation redraws continuously; do not let those redraws postpone
+    // the settle rebuild that refreshes curves and regions after a zoom.
+    this.draw(false);
   }
 
   fitView() {
@@ -1067,7 +1069,7 @@ export class PlaneEngine {
     this.drawDot(p1, color, 5);
   }
 
-  private draw() {
+  private draw(allowSettle = true) {
     const { canvas, ctx, W, H, DPR, A, B, visible } = this;
     if (!W || !H) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1097,7 +1099,7 @@ export class PlaneEngine {
     ) {
       needsSettle = true;
     }
-    if (needsSettle) this.scheduleSettle();
+    if (needsSettle && allowSettle) this.scheduleSettle();
     if (this.regionHasContent && this.regionView) {
       const rv = this.regionView;
       if (rv.scale === this.view.scale) {
@@ -1194,7 +1196,6 @@ export class PlaneEngine {
     this.pointer = this.pointerPos(e);
     if (e.button === 1 || e.button === 2) {
       e.preventDefault();
-      this.callbacks.onPause?.();
       this.hover = null;
       this.beginPan();
       if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
@@ -1203,11 +1204,11 @@ export class PlaneEngine {
     }
     if (e.button !== 0) return;
     e.preventDefault();
-    this.callbacks.onPause?.();
     this.hover = null;
     if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
 
     if (drawMode) {
+      this.callbacks.onPause?.();
       this.drag = {
         kind: 'new',
         seg: drawMode,
@@ -1224,6 +1225,7 @@ export class PlaneEngine {
     if (hit) {
       const seg = this.segFor(hit.seg);
       if (!seg) return;
+      this.callbacks.onPause?.();
       if (hit.kind === 'endpoint') {
         this.drag = {
           kind: 'endpoint',
