@@ -415,7 +415,8 @@ export default function App() {
     if (a) {
       out.lineA = a;
       for (const series of LINE_SERIES) {
-        out[series.key] = series.evaluate(a, b);
+        out[series.key] =
+          A && series.evaluateAt ? series.evaluateAt(A, B, alpha) : series.evaluate(a, b);
       }
     }
     if (b) out.lineB = b;

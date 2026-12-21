@@ -1,9 +1,10 @@
 import { describe, it } from 'vitest';
-import { add, cexp, clog, conj, crossRatio, cpow, div, lerp, mul, sub } from '../complex';
+import { add, cexp, clog, crossRatio, cpow, div, lerp, mul, sub } from '../complex';
 import type { Complex, Segment } from '../complex';
 import { sampleAdaptiveCurve } from '../complex';
 import { REGION_SERIES } from './index';
-import { paintAdaptiveRegionGrid } from './adaptiveRegion';
+import { paintAdaptivePairRegionGrid, paintAdaptiveRegionGrid } from './adaptiveRegion';
+import { markoffRoots } from './markoff';
 import { ADAPTIVE_MAX_EDGE_PX, REGION_MAGNITUDE_LIMIT } from './types';
 import type { BoundaryEdge, RegionContext, RegionSeriesEntry } from './types';
 
@@ -69,10 +70,13 @@ const EVAL: Record<string, (a: Complex, b: Complex) => Complex | null> = {
   regPowBA: (a, b) => cpow(b, a),
   regExp: (a, b) => cexp(add(a, b)),
   regLog: (a, b) => clog(mul(a, b)),
-  regDotCross: (a, b) => mul(a, conj(b)),
   regRatio: crossRatio,
   regLogSum: (a, b) => clog(add(a, b)),
   regExpProd: (a, b) => cexp(mul(a, b)),
+};
+
+const ROOT_EVALS: Record<string, (a: Complex, b: Complex) => Complex[]> = {
+  regMarkoffC: (a, b) => markoffRoots(a, b) ?? [],
 };
 
 const COVER_TOLERANCE_PX = 1;
@@ -192,6 +196,25 @@ function paintAndCollect(series: RegionSeriesEntry, config: Config, view: View) 
         },
       });
     },
+    drawAdaptivePairRegion: (_c, N, evalFn, domainA, domainB) => {
+      const segA = domainA ?? ctx.A;
+      const segB = domainB ?? ctx.B;
+      if (!segA || !segB) return;
+      paintAdaptivePairRegionGrid({
+        N,
+        segA,
+        segB,
+        evalFn,
+        toScreen: ctx.toScreen,
+        width: view.width,
+        height: view.height,
+        addQuad: (s00, s10, s11, s01) => {
+          const quad = [s00, s10, s11, s01];
+          polygons.push(quad);
+          adaptivePolygons.push(quad);
+        },
+      });
+    },
   };
   series.paint(ctx, canvas);
   return { polygons, adaptivePolygons };
@@ -226,8 +249,8 @@ function collectBuckets(polygons: ScreenPoint[][], view: View) {
 }
 
 function countUncovered(
+  key: string,
   config: Config,
-  evalFn: (a: Complex, b: Complex) => Complex | null,
   polygons: ScreenPoint[][],
   view: View,
 ) {
@@ -235,27 +258,31 @@ function countUncovered(
   let total = 0;
   let uncovered = 0;
   const N = 25;
+  const evalFn = EVAL[key];
+  const rootsFn = ROOT_EVALS[key];
   for (let i = 1; i < N; i++) {
     for (let j = 1; j < N; j++) {
       const a = lerp(config.A.p0, config.A.p1, i / N);
       const b = lerp(config.B.p0, config.B.p1, j / N);
-      const v = evalFn(a, b);
-      if (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)) continue;
-      if (Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) continue;
-      const p = {
-        x: view.width / 2 + (v.re - view.cx) * view.scale,
-        y: view.height / 2 - (v.im - view.cy) * view.scale,
-      };
-      if (p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height) continue;
-      total++;
-      const bx = Math.max(0, Math.min(cells - 1, Math.floor((p.x / view.width) * cells)));
-      const by = Math.max(0, Math.min(cells - 1, Math.floor((p.y / view.height) * cells)));
-      const bucket = buckets[by * cells + bx];
-      const covered = bucket.some(
-        (poly) =>
-          insidePolygon(p, poly) || distanceToPolygon(p, poly) <= COVER_TOLERANCE_PX,
-      );
-      if (!covered) uncovered++;
+      const values = rootsFn ? rootsFn(a, b) : [evalFn?.(a, b) ?? null];
+      for (const v of values) {
+        if (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)) continue;
+        if (Math.hypot(v.re, v.im) > REGION_MAGNITUDE_LIMIT) continue;
+        const p = {
+          x: view.width / 2 + (v.re - view.cx) * view.scale,
+          y: view.height / 2 - (v.im - view.cy) * view.scale,
+        };
+        if (p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height) continue;
+        total++;
+        const bx = Math.max(0, Math.min(cells - 1, Math.floor((p.x / view.width) * cells)));
+        const by = Math.max(0, Math.min(cells - 1, Math.floor((p.y / view.height) * cells)));
+        const bucket = buckets[by * cells + bx];
+        const covered = bucket.some(
+          (poly) =>
+            insidePolygon(p, poly) || distanceToPolygon(p, poly) <= COVER_TOLERANCE_PX,
+        );
+        if (!covered) uncovered++;
+      }
     }
   }
   return { total, uncovered };
@@ -283,12 +310,7 @@ describe('region adaptive sampling', () => {
               `${series.key} on ${config.name} emitted a ${maxAdaptiveEdge.toFixed(1)}px adaptive edge`,
             );
           }
-          const { total, uncovered } = countUncovered(
-            config,
-            EVAL[series.key],
-            polygons,
-            view,
-          );
+          const { total, uncovered } = countUncovered(series.key, config, polygons, view);
           if (total > 0 && uncovered > 0) {
             throw new Error(
               `${series.key} on ${config.name} left ${uncovered}/${total} in-view image samples uncovered`,
@@ -299,23 +321,21 @@ describe('region adaptive sampling', () => {
     },
   );
 
-  it('keeps folded product and dot/cross regions adaptive at high zoom', () => {
+  it('keeps folded product regions adaptive at high zoom', () => {
     const config = CONFIGS[0];
     for (const scale of [80, 240, 480]) {
       const view = makeView(scale);
-      for (const key of ['regProd', 'regDotCross']) {
-        const series = REGION_SERIES.find((entry) => entry.key === key)!;
-        const { adaptivePolygons } = paintAndCollect(series, config, view);
-        for (const poly of adaptivePolygons) {
-          for (let i = 0; i < poly.length; i++) {
-            const a = poly[i];
-            const b = poly[(i + 1) % poly.length];
-            const edge = Math.hypot(a.x - b.x, a.y - b.y);
-            if (edge > MAX_GRID_EDGE_PX) {
-              throw new Error(
-                `${key} at scale ${scale} emitted a ${edge.toFixed(1)}px adaptive edge`,
-              );
-            }
+      const series = REGION_SERIES.find((entry) => entry.key === 'regProd')!;
+      const { adaptivePolygons } = paintAndCollect(series, config, view);
+      for (const poly of adaptivePolygons) {
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const edge = Math.hypot(a.x - b.x, a.y - b.y);
+          if (edge > MAX_GRID_EDGE_PX) {
+            throw new Error(
+              `regProd at scale ${scale} emitted a ${edge.toFixed(1)}px adaptive edge`,
+            );
           }
         }
       }

@@ -51,6 +51,7 @@ function paintPolygons(
     addScreenPath: () => false,
     sampleBoundaryPath: () => null,
     drawAdaptiveRegion: () => {},
+    drawAdaptivePairRegion: () => {},
   };
   paintPrincipalLogRegion(ctx, canvas, combine);
   return { polygons, ctx };

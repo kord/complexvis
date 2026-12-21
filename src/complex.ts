@@ -44,6 +44,16 @@ export function clog(z: Complex): Complex | null {
   return { re: Math.log(r), im: Math.atan2(z.im, z.re) };
 }
 
+// Principal complex square root, with a branch cut on the negative real axis.
+export function csqrt(z: Complex): Complex | null {
+  if (!Number.isFinite(z.re) || !Number.isFinite(z.im)) return null;
+  const r = Math.hypot(z.re, z.im);
+  if (r === 0) return { re: 0, im: 0 };
+  const re = Math.sqrt(Math.max(0, (r + z.re) / 2));
+  const im = Math.sqrt(Math.max(0, (r - z.re) / 2));
+  return { re, im: z.im < 0 ? -im : im };
+}
+
 export const lerp = (p: Complex, q: Complex, t: number): Complex => ({
   re: p.re + (q.re - p.re) * t,
   im: p.im + (q.im - p.im) * t,
@@ -222,15 +232,6 @@ export function sampleReciprocalCurve(A: Segment, tolerance: number): Complex[][
     (t) => lerp(A.p0, A.p1, t),
     (base) => div(one, base),
     crossesOriginSegment,
-    tolerance,
-  );
-}
-
-export function sampleDotCrossCurve(A: Segment, B: Segment, tolerance: number): Complex[][] {
-  return sampleAdaptiveCurve(
-    (t) => lerp(A.p0, A.p1, t),
-    (a, t) => mul(a, conj(lerp(B.p0, B.p1, t))),
-    () => false,
     tolerance,
   );
 }

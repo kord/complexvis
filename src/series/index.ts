@@ -1,7 +1,5 @@
 import differenceLine from './differenceLine';
 import differenceRegion from './differenceRegion';
-import dotCrossLine from './dotCrossLine';
-import dotCrossRegion from './dotCrossRegion';
 import expLine from './expLine';
 import expProdLine from './expProdLine';
 import expProdRegion from './expProdRegion';
@@ -10,6 +8,8 @@ import logLine from './logLine';
 import logRegion from './logRegion';
 import logSumLine from './logSumLine';
 import logSumRegion from './logSumRegion';
+import markoffCLine from './markoffCLine';
+import markoffCRegion from './markoffCRegion';
 import powerABLine from './powerABLine';
 import powerABRegion from './powerABRegion';
 import powerBALine from './powerBALine';
@@ -77,13 +77,6 @@ export const SERIES_GROUPS: SeriesGroup[] = [
     region: logRegion,
   },
   {
-    label: 'A·conj(B)',
-    description:
-      'A(α)·conj(B(α)): real part is the dot product A·B, imaginary part is the signed cross product; the region uses A(α)·conj(B(β)).',
-    line: dotCrossLine,
-    region: dotCrossRegion,
-  },
-  {
     label: 'Ratio',
     description:
       'Normalized difference (A − B)/(A + B) and the independent-parameter region (A(α) − B(β))/(A(α) + B(β)); singular where A + B = 0.',
@@ -102,6 +95,13 @@ export const SERIES_GROUPS: SeriesGroup[] = [
     description: 'Exponential of the product exp(A·B) and the independent-parameter region exp(A(α)·B(β)).',
     line: expProdLine,
     region: expProdRegion,
+  },
+  {
+    label: 'Markoff c',
+    description:
+      'Roots c of a² + b² + c² = 3abc with a = A(α), b = B(α); regions use a = A(α), b = B(β). Both quadratic branches are drawn and the readout shows the principal root.',
+    line: markoffCLine,
+    region: markoffCRegion,
   },
 ];
 

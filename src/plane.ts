@@ -8,7 +8,7 @@ import {
   REGION_BATCH,
   REGION_SERIES,
 } from './series';
-import { paintAdaptiveRegionGrid } from './series/adaptiveRegion';
+import { paintAdaptivePairRegionGrid, paintAdaptiveRegionGrid } from './series/adaptiveRegion';
 import type {
   LayerKey,
   LineSampleContext,
@@ -336,6 +336,8 @@ export class PlaneEngine {
       sampleBoundaryPath: (edges, tolerance) => this.sampleBoundaryPath(edges, tolerance),
       drawAdaptiveRegion: (c, N, evalFn, hasJump, domainA, domainB) =>
         this.drawAdaptiveRegion(c, N, evalFn, hasJump, domainA, domainB),
+      drawAdaptivePairRegion: (c, N, evalFn, domainA, domainB) =>
+        this.drawAdaptivePairRegion(c, N, evalFn, domainA, domainB),
     };
   }
 
@@ -737,6 +739,44 @@ export class PlaneEngine {
     if (pending > 0) c.fill();
   }
 
+  private drawAdaptivePairRegion(
+    c: CanvasRenderingContext2D,
+    N: number,
+    evalFn: (a: Complex, b: Complex) => [Complex, Complex] | null,
+    domainA?: Segment,
+    domainB?: Segment,
+  ) {
+    const segA = domainA ?? this.A;
+    const segB = domainB ?? this.B;
+    if (!segA || !segB) return;
+    let pending = 0;
+    c.beginPath();
+    const addQuad = (
+      s00: { x: number; y: number },
+      s10: { x: number; y: number },
+      s11: { x: number; y: number },
+      s01: { x: number; y: number },
+    ) => {
+      const added = this.addScreenPolygon(c, [s00, s10, s11, s01]);
+      if (added && ++pending >= REGION_BATCH) {
+        c.fill();
+        c.beginPath();
+        pending = 0;
+      }
+    };
+    paintAdaptivePairRegionGrid({
+      N,
+      segA,
+      segB,
+      evalFn,
+      toScreen: (p) => this.toScreen(p),
+      addQuad,
+      width: this.W,
+      height: this.H,
+    });
+    if (pending > 0) c.fill();
+  }
+
   private addScreenPath(c: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
     if (pts.length < 3) return false;
     c.beginPath();
@@ -1042,8 +1082,12 @@ export class PlaneEngine {
     for (const series of LINE_SERIES) {
       if (!visible[series.key]) continue;
       if (series.requiresB && !b) continue;
-      const value = series.evaluate(a, b);
-      if (value) this.drawMarkerAt(value, this.seriesColor(series), 6);
+      const values = series.evaluateAllAt
+        ? series.evaluateAllAt(A, B, alpha)
+        : [series.evaluateAt ? series.evaluateAt(A, B, alpha) : series.evaluate(a, b)];
+      for (const value of values) {
+        if (value) this.drawMarkerAt(value, this.seriesColor(series), 6);
+      }
     }
   }
 

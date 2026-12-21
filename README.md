@@ -18,10 +18,12 @@ The plot shows the two independent segments A(α) and B(β) in the complex plane
 | **Power B^A** | B(β)^A(α) | B(α)^A(α) |
 | **Exp** | exp(A(α) + B(β)) | exp(A(α) + B(α)) |
 | **Log** | Log(A(α) · B(β)) | Log(A(α) · B(α)) |
-| **Dot/cross product** | A(α) · conj(B(β)) | A(α) · conj(B(α)) |
 | **Ratio** | (A(α) − B(β)) / (A(α) + B(β)) | (A(α) − B(α)) / (A(α) + B(α)) |
 | **Log sum** | Log(A(α) + B(β)) | Log(A(α) + B(α)) |
 | **Exp product** | exp(A(α) · B(β)) | exp(A(α) · B(α)) |
+| **Markoff c** | both roots c of A(α)² + B(β)² + c² = 3A(α)B(β)c | both roots c for A(α), B(α); readout tracks a continuous principal branch |
+
+The **Markoff c** series solves the quadratic c² − 3ab·c + (a² + b²) = 0 for c. Both root branches are tracked continuously across the discriminant square-root cut for the curves, the shaded region, and their current-α markers, and the numerical readout follows the continuous continuation of the principal branch.
 
 Additional curve:
 
@@ -53,7 +55,7 @@ Segment positions, display toggles, parameter mode, α, draw mode, view transfor
 The visualizer favors clean curves and regions without recomputing unnecessarily:
 
 - Curves use adaptive sampling so regions with large derivatives or discontinuities are sampled more finely, with the sampling density tied to the viewport.
-- Regions are computed using analytic boundaries and fills where practical, with adaptive subdivision as a fallback for difficult branches and folds. Adaptive fallback regions refine independently along each parameter direction, so steep mappings, poles, and branch cuts avoid long sliver polygons. Exp/exp-product regions fall back to adaptive sampling when wrapping or folds make a single boundary path invalid. Principal Log and Log-sum regions additionally split branch-cut cells along the cut and cull off-screen cells, so rapid near-zero cusps stay smooth without excessive subdivision.
+- Regions are computed using analytic boundaries and fills where practical, with adaptive subdivision as a fallback for difficult branches and folds. Adaptive fallback regions refine independently along each parameter direction, so steep mappings, poles, and branch cuts avoid long sliver polygons. Exp/exp-product regions fall back to adaptive sampling when wrapping or folds make a single boundary path invalid. Principal Log and Log-sum regions additionally split branch-cut cells along the cut and cull off-screen cells, so rapid near-zero cusps stay smooth without excessive subdivision. The Markoff c region adapts both quadratic roots as a paired sheet, keeping the two branches aligned across square-root cuts.
 - Curve and region results are cached, with a padded region bitmap allowing efficient panning. Zoom and pan trigger a deferred settle rebuild rather than rebuilding the scene on every pointer event.
 - Series that are not currently visible are not rendered or evaluated for display.
 

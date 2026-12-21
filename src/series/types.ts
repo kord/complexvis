@@ -12,10 +12,10 @@ export type LayerKey =
   | 'lineExp'
   | 'lineLog'
   | 'lineRecip'
-  | 'lineDotCross'
   | 'lineRatio'
   | 'lineLogSum'
   | 'lineExpProd'
+  | 'lineMarkoffC'
   | 'regSum'
   | 'regProd'
   | 'regDiff'
@@ -24,10 +24,10 @@ export type LayerKey =
   | 'regPowBA'
   | 'regExp'
   | 'regLog'
-  | 'regDotCross'
   | 'regRatio'
   | 'regLogSum'
-  | 'regExpProd';
+  | 'regExpProd'
+  | 'regMarkoffC';
 
 export type VisibleMap = Record<LayerKey, boolean>;
 
@@ -43,10 +43,10 @@ export const DEFAULT_VISIBLE: VisibleMap = {
   lineExp: false,
   lineLog: false,
   lineRecip: false,
-  lineDotCross: false,
   lineRatio: false,
   lineLogSum: false,
   lineExpProd: false,
+  lineMarkoffC: false,
   regSum: true,
   regProd: true,
   regDiff: false,
@@ -55,10 +55,10 @@ export const DEFAULT_VISIBLE: VisibleMap = {
   regPowBA: false,
   regExp: false,
   regLog: false,
-  regDotCross: false,
   regRatio: false,
   regLogSum: false,
   regExpProd: false,
+  regMarkoffC: false,
 };
 
 export const REGION_ALPHA = 0.16;
@@ -95,6 +95,13 @@ export interface RegionContext extends LineSampleContext {
     domainA?: Segment,
     domainB?: Segment,
   ): void;
+  drawAdaptivePairRegion(
+    c: CanvasRenderingContext2D,
+    N: number,
+    evalFn: (a: Complex, b: Complex) => [Complex, Complex] | null,
+    domainA?: Segment,
+    domainB?: Segment,
+  ): void;
 }
 
 interface SeriesBase {
@@ -116,6 +123,8 @@ export interface LineSeriesEntry extends SeriesBase {
   regionKey?: LayerKey;
   sample: (ctx: LineSampleContext) => Complex[][];
   evaluate: (a: Complex, b: Complex | null) => Complex | null;
+  evaluateAt?: (A: Segment, B: Segment | null, alpha: number) => Complex | null;
+  evaluateAllAt?: (A: Segment, B: Segment | null, alpha: number) => Complex[];
   fitPoints?: (ctx: LineSampleContext) => Complex[];
 }
 
